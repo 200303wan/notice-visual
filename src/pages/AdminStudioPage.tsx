@@ -50,6 +50,7 @@ import {
   KeyRound,
   CheckCircle2,
   RotateCcw,
+  Compass,
 } from 'lucide-react';
 import { NoticeData, LLMConfig, PosterTheme } from '../types/notice';
 import { FormField, FormFieldType, FormSubmission } from '../types/form';
@@ -99,6 +100,7 @@ import { recognizeNoticeImage } from '../utils/ocrHelper';
 import { PosterView } from '../components/PosterView';
 import { VideoStudioView } from '../components/VideoStudioView';
 import { WanWeiLogo } from '../components/WanWeiLogo';
+import { WelcomeRitualModal } from '../components/WelcomeRitualModal';
 import { StudentTaskPage } from './StudentTaskPage';
 
 type WizardStep = 1 | 2 | 3;
@@ -108,6 +110,7 @@ const ACTIVE_SESSION_KEY = 'nv_active_admin_session';
 const SAVED_ROSTERS_KEY = 'nv_saved_class_rosters';
 const ADMIN_DRAFT_KEY = 'nv_admin_draft_v1';
 const ADMIN_KEYCHAIN_KEY = 'nv_admin_keychain_v1';
+const WELCOME_SEEN_KEY = 'nv_welcome_seen_v1';
 
 interface KeychainEntry {
   title: string;
@@ -257,6 +260,23 @@ export const AdminStudioPage: React.FC = () => {
     value: string;
   } | null>(null);
   const [showPhonePreview, setShowPhonePreview] = useState(false);
+  const [showWelcomeRitual, setShowWelcomeRitual] = useState<boolean>(() => {
+    try {
+      const hasSession = Boolean(loadActiveSession()?.taskId);
+      if (hasSession) return false;
+      return !localStorage.getItem(WELCOME_SEEN_KEY);
+    } catch {
+      return false;
+    }
+  });
+  const handleCloseWelcome = () => {
+    setShowWelcomeRitual(false);
+    try {
+      localStorage.setItem(WELCOME_SEEN_KEY, '1');
+    } catch {
+      // ignore
+    }
+  };
   const [showRawCompare, setShowRawCompare] = useState(false);
   const [fieldUndoStack, setFieldUndoStack] = useState<FormField[][]>([]);
   const [dragFieldIdx, setDragFieldIdx] = useState<number | null>(null);
@@ -1491,6 +1511,15 @@ export const AdminStudioPage: React.FC = () => {
           </nav>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowWelcomeRitual(true)}
+              className="apple-tap px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-500 hover:text-slate-900 hover:bg-slate-100 inline-flex items-center gap-1 cursor-pointer"
+              title="查看功能导览"
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">功能导览</span>
+            </button>
             <button
               onClick={() => {
                 refreshTaskList();
@@ -3931,6 +3960,25 @@ export const AdminStudioPage: React.FC = () => {
           </div>
         )}
       </main>
+
+      {/* 首次访问仪式感开场导览（也可点击顶部「功能导览」随时重温） */}
+      <WelcomeRitualModal
+        open={showWelcomeRitual}
+        onClose={handleCloseWelcome}
+        onTryExample={() => {
+          setCollectionMode('info');
+          setSourceFileName('');
+          setImportedFiles([]);
+          setTemplateXlsxBase64('');
+          setRawText(PRESET_NOTICES[0].rawText);
+          setNotice(PRESET_NOTICES[0]);
+          setLastParsedRaw(PRESET_NOTICES[0].rawText);
+          setDeadlineAt(getPresetDeadlineAt(PRESET_NOTICES[0].id));
+          setFields(buildFieldsForMode('info', PRESET_NOTICES[0]));
+          setStep(2);
+          setStatusNote('已载入示例通知，你可以直接体验「原文对照」和「以同学身份预览（手机视角）」');
+        }}
+      />
 
       {/* 发布前手机预览（以同学身份实测，不产生正式提交记录） */}
       {showPhonePreview && (
