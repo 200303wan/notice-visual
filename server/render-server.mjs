@@ -1,0 +1,447 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { bundle } from '@remotion/bundler';
+import { renderMedia, selectComposition } from '@remotion/renderer';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT_DIR = path.resolve(__dirname, '..');
+const ENTRY_POINT = path.join(ROOT_DIR, 'src', 'remotion', 'index.ts');
+const DATA_DIR = path.join(ROOT_DIR, 'data');
+const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
+const SUBMISSIONS_FILE = path.join(DATA_DIR, 'submissions.json');
+const PORT = Number(process.env.RENDER_PORT || 3456);
+
+let cachedBundleLocation = null;
+
+function ensureDataFiles() {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (!fs.existsSync(TASKS_FILE)) fs.writeFileSync(TASKS_FILE, '[]', 'utf8');
+  if (!fs.existsSync(SUBMISSIONS_FILE)) fs.writeFileSync(SUBMISSIONS_FILE, '[]', 'utf8');
+}
+
+function readJsonFile(filePath) {
+  ensureDataFiles();
+  try {
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeJsonFile(filePath, data) {
+  ensureDataFiles();
+  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
+}
+
+function hashPasscode(code) {
+  return crypto.createHash('sha256').update(String(code || '').trim()).digest('hex');
+}
+
+function stripSecret(task) {
+  const { adminPasscodeHash, ...pub } = task;
+  return pub;
+}
+
+/** 仅向同学端暴露必要字段（隐藏口令哈希、花名册与原模板 base64 减小传输） */
+function stripForStudent(task) {
+  const { adminPasscodeHash, roster, templateXlsxBase64, ...studentPub } = task;
+  return studentPub;
+}
+
+/** 提取一条提交记录的身份指纹（优先学号，其次姓名），用于防重复提交与覆盖更新 */
+function getSubmitterKey(task, values) {
+  const fields = Array.isArray(task.fields) ? task.fields : [];
+  const idField = fields.find((f) => /学号/.test(f.label));
+  const nameField = fields.find((f) => /姓名/.test(f.label));
+  const idVal = idField ? String(values?.[idField.id] || '').trim().toLowerCase() : '';
+  const nameVal = nameField ? String(values?.[nameField.id] || '').trim().toLowerCase() : '';
+  if (idVal) return `id:${idVal}`;
+  if (nameVal) return `name:${nameVal}`;
+  return '';
+}
+
+function findLocalBrowser() {
+  const candidates = [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return undefined;
+}
+
+async function getBundleLocation() {
+  if (cachedBundleLocation && fs.existsSync(cachedBundleLocation)) {
+    return cachedBundleLocation;
+  }
+  cachedBundleLocation = await bundle({ entryPoint: ENTRY_POINT });
+  return cachedBundleLocation;
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, status, payload) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(payload));
+}
+
+const server = http.createServer(async (req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Passcode');
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  const parsedUrl = new URL(req.url || '/', `http://localhost:${PORT}`);
+  const pathname = parsedUrl.pathname;
+  const passcodeHeader = String(req.headers['x-admin-passcode'] || '').trim();
+
+  // 返回本机局域网 IP，供发起人生成手机可访问的分享链接
+  if (pathname === '/api/network-info' && req.method === 'GET') {
+    const ips = [];
+    const nets = os.networkInterfaces();
+    for (const name of Object.keys(nets)) {
+      for (const n of nets[name] || []) {
+        if (
+          n.family === 'IPv4' &&
+          !n.internal &&
+          !n.address.startsWith('169.254.') &&
+          !n.address.startsWith('198.18.') // 过滤 VPN/代理虚拟网卡
+        ) {
+          ips.push(n.address);
+        }
+      }
+    }
+    sendJson(res, 200, { ok: true, ips });
+    return;
+  }
+
+  if (pathname === '/api/health' && req.method === 'GET') {
+    sendJson(res, 200, { ok: true, browser: findLocalBrowser() || 'remotion-default' });
+    return;
+  }
+
+  // 获取历史任务列表摘要
+  if (pathname === '/api/tasks' && req.method === 'GET') {
+    const tasks = readJsonFile(TASKS_FILE);
+    const subs = readJsonFile(SUBMISSIONS_FILE);
+    const summaries = tasks.map((t) => ({
+      id: t.id,
+      title: t.notice?.title || '未命名通知',
+      deadline: t.notice?.deadline || '',
+      deadlineAt: t.deadlineAt || '',
+      collectionMode: t.collectionMode || 'info',
+      sourceFileName: t.sourceFileName || '',
+      updatedAt: t.updatedAt,
+      submissionCount: subs.filter((s) => s.noticeId === t.id).length,
+      rosterCount: Array.isArray(t.roster) ? t.roster.length : 0,
+    }));
+    sendJson(res, 200, { ok: true, tasks: summaries.reverse() });
+    return;
+  }
+
+  // 发起人发布新任务
+  if (pathname === '/api/tasks' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const {
+        notice,
+        collectionMode,
+        sourceFileName,
+        fields,
+        imageNamingRule,
+        adminPasscode,
+        roster,
+        deadlineAt,
+        templateXlsxBase64,
+        templateHeaderRowIndex,
+      } = body;
+      if (!notice || !adminPasscode || String(adminPasscode).trim().length < 4) {
+        sendJson(res, 400, { ok: false, error: '请填写通知内容，并设置至少 4 位管理口令' });
+        return;
+      }
+
+      const now = new Date().toLocaleString('zh-CN', { hour12: false });
+      const id = `t_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
+      const newTask = {
+        id,
+        createdAt: now,
+        updatedAt: now,
+        adminPasscodeHash: hashPasscode(adminPasscode),
+        notice: { ...notice, id },
+        collectionMode: collectionMode || 'info',
+        sourceFileName: sourceFileName || '',
+        fields: Array.isArray(fields) ? fields : [],
+        imageNamingRule: imageNamingRule || 'seq_id_name',
+        roster: Array.isArray(roster) ? roster : [],
+        deadlineAt: deadlineAt || '',
+        templateXlsxBase64: templateXlsxBase64 || '',
+        templateHeaderRowIndex: typeof templateHeaderRowIndex === 'number' ? templateHeaderRowIndex : 0,
+      };
+
+      const tasks = readJsonFile(TASKS_FILE);
+      tasks.push(newTask);
+      writeJsonFile(TASKS_FILE, tasks);
+
+      sendJson(res, 200, { ok: true, task: stripSecret(newTask) });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+    return;
+  }
+
+  // 发起人更新任务（严格口令鉴权）
+  const taskMatch = pathname.match(/^\/api\/tasks\/([^/]+)$/);
+  if (taskMatch && req.method === 'PUT') {
+    try {
+      const taskId = decodeURIComponent(taskMatch[1]);
+      const tasks = readJsonFile(TASKS_FILE);
+      const idx = tasks.findIndex((t) => t.id === taskId);
+      if (idx === -1) {
+        sendJson(res, 404, { ok: false, error: '任务不存在' });
+        return;
+      }
+      if (!passcodeHeader || hashPasscode(passcodeHeader) !== tasks[idx].adminPasscodeHash) {
+        sendJson(res, 403, { ok: false, error: '管理口令不正确，无权修改该通知！' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const updated = {
+        ...tasks[idx],
+        updatedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
+        notice: body.notice ? { ...body.notice, id: taskId } : tasks[idx].notice,
+        collectionMode: body.collectionMode ?? tasks[idx].collectionMode,
+        sourceFileName: body.sourceFileName ?? tasks[idx].sourceFileName,
+        fields: Array.isArray(body.fields) ? body.fields : tasks[idx].fields,
+        imageNamingRule: body.imageNamingRule ?? tasks[idx].imageNamingRule,
+        roster: Array.isArray(body.roster) ? body.roster : tasks[idx].roster,
+        deadlineAt: body.deadlineAt !== undefined ? body.deadlineAt : tasks[idx].deadlineAt,
+        templateXlsxBase64:
+          body.templateXlsxBase64 !== undefined
+            ? body.templateXlsxBase64
+            : tasks[idx].templateXlsxBase64,
+        templateHeaderRowIndex:
+          body.templateHeaderRowIndex !== undefined
+            ? body.templateHeaderRowIndex
+            : tasks[idx].templateHeaderRowIndex,
+      };
+      tasks[idx] = updated;
+      writeJsonFile(TASKS_FILE, tasks);
+      sendJson(res, 200, { ok: true, task: stripSecret(updated) });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+    return;
+  }
+
+  // 发起人查看全班汇总（严格口令鉴权）
+  const adminSubMatch = pathname.match(/^\/api\/admin\/tasks\/([^/]+)\/submissions$/);
+  if (adminSubMatch && req.method === 'GET') {
+    const taskId = decodeURIComponent(adminSubMatch[1]);
+    const tasks = readJsonFile(TASKS_FILE);
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) {
+      sendJson(res, 404, { ok: false, error: '任务不存在' });
+      return;
+    }
+    if (!passcodeHeader || hashPasscode(passcodeHeader) !== task.adminPasscodeHash) {
+      sendJson(res, 403, { ok: false, error: '管理口令错误，仅发起人可查看汇总数据！' });
+      return;
+    }
+    const subs = readJsonFile(SUBMISSIONS_FILE).filter((s) => s.noticeId === taskId);
+    sendJson(res, 200, { ok: true, task: stripSecret(task), items: subs });
+    return;
+  }
+
+  // 发起人删除单条记录
+  const adminDelSubMatch = pathname.match(/^\/api\/admin\/tasks\/([^/]+)\/submissions\/([^/]+)$/);
+  if (adminDelSubMatch && req.method === 'DELETE') {
+    const taskId = decodeURIComponent(adminDelSubMatch[1]);
+    const subId = decodeURIComponent(adminDelSubMatch[2]);
+    const tasks = readJsonFile(TASKS_FILE);
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) {
+      sendJson(res, 404, { ok: false, error: '任务不存在' });
+      return;
+    }
+    if (!passcodeHeader || hashPasscode(passcodeHeader) !== task.adminPasscodeHash) {
+      sendJson(res, 403, { ok: false, error: '管理口令错误，无权删除！' });
+      return;
+    }
+    const all = readJsonFile(SUBMISSIONS_FILE);
+    const next = all.filter((s) => !(s.noticeId === taskId && s.id === subId));
+    writeJsonFile(SUBMISSIONS_FILE, next);
+    sendJson(res, 200, { ok: true, remaining: next.filter((s) => s.noticeId === taskId).length });
+    return;
+  }
+
+  // 同学只读端：获取任务
+  const publicTaskMatch = pathname.match(/^\/api\/public\/tasks\/([^/]+)$/);
+  if (publicTaskMatch && req.method === 'GET') {
+    const taskId = decodeURIComponent(publicTaskMatch[1]);
+    const tasks = readJsonFile(TASKS_FILE);
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) {
+      sendJson(res, 404, { ok: false, error: '该通知任务不存在或已下线' });
+      return;
+    }
+    sendJson(res, 200, { ok: true, task: stripForStudent(task) });
+    return;
+  }
+
+  // 同学只读端：提交表单（支持到期自动锁单 + 防重复检测 & 自助覆盖更新）
+  const publicSubmitMatch = pathname.match(/^\/api\/public\/tasks\/([^/]+)\/submit$/);
+  if (publicSubmitMatch && req.method === 'POST') {
+    try {
+      const taskId = decodeURIComponent(publicSubmitMatch[1]);
+      const tasks = readJsonFile(TASKS_FILE);
+      const task = tasks.find((t) => t.id === taskId);
+      if (!task) {
+        sendJson(res, 404, { ok: false, error: '该通知任务不存在' });
+        return;
+      }
+
+      // 1) 到期自动锁单检查（借鉴 EasyPicker）
+      if (task.deadlineAt) {
+        const deadlineMs = Date.parse(task.deadlineAt);
+        if (!Number.isNaN(deadlineMs) && Date.now() > deadlineMs) {
+          sendJson(res, 410, {
+            ok: false,
+            expired: true,
+            error: `本次收集已于 ${task.deadlineAt.replace('T', ' ')} 截止，如需补交请联系发起人！`,
+          });
+          return;
+        }
+      }
+
+      const body = await readJsonBody(req);
+      if (!body || !body.submission) {
+        sendJson(res, 400, { ok: false, error: '缺少提交数据' });
+        return;
+      }
+
+      const overwrite = Boolean(body.overwrite);
+      const all = readJsonFile(SUBMISSIONS_FILE);
+      const submitterKey = getSubmitterKey(task, body.submission.values);
+
+      // 2) 防重复检测 & 自助覆盖更新（借鉴 EasyPicker）
+      let existingIdx = -1;
+      if (submitterKey) {
+        existingIdx = all.findIndex(
+          (s) => s.noticeId === taskId && getSubmitterKey(task, s.values) === submitterKey
+        );
+      }
+
+      if (existingIdx !== -1 && !overwrite) {
+        sendJson(res, 409, {
+          ok: false,
+          duplicate: true,
+          existingSubmittedAt: all[existingIdx].submittedAt,
+          error: `检测到你已于 ${all[existingIdx].submittedAt} 提交过，是否覆盖更新为最新内容？`,
+        });
+        return;
+      }
+
+      const receiptCode = `R${Date.now().toString().slice(-6)}${crypto.randomBytes(1).toString('hex').toUpperCase()}`;
+      const record = {
+        ...body.submission,
+        id: existingIdx !== -1 ? all[existingIdx].id : `sub_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+        noticeId: taskId,
+        receiptCode,
+        submittedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
+      };
+
+      if (existingIdx !== -1) {
+        all[existingIdx] = record;
+      } else {
+        all.push(record);
+      }
+      writeJsonFile(SUBMISSIONS_FILE, all);
+      sendJson(res, 200, {
+        ok: true,
+        updated: existingIdx !== -1,
+        receiptCode,
+        submittedAt: record.submittedAt,
+      });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+    return;
+  }
+
+  // Remotion 高清 MP4 渲染
+  if (pathname === '/api/render-mp4' && req.method === 'POST') {
+    let outPath = '';
+    try {
+      const body = await readJsonBody(req);
+      if (!body || !body.notice) {
+        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('缺少 notice 参数');
+        return;
+      }
+      const serveUrl = await getBundleLocation();
+      const browserExecutable = findLocalBrowser();
+      const inputProps = { notice: body.notice };
+      const composition = await selectComposition({
+        serveUrl,
+        id: 'NoticeVideo',
+        inputProps,
+        browserExecutable,
+      });
+      outPath = path.join(os.tmpdir(), `notice-video-${Date.now()}.mp4`);
+      await renderMedia({
+        composition,
+        serveUrl,
+        codec: 'h264',
+        outputLocation: outPath,
+        inputProps,
+        browserExecutable,
+      });
+      const stat = fs.statSync(outPath);
+      res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': stat.size });
+      const stream = fs.createReadStream(outPath);
+      stream.pipe(res);
+      stream.on('close', () => fs.unlink(outPath, () => {}));
+    } catch (err) {
+      if (outPath && fs.existsSync(outPath)) fs.unlink(outPath, () => {});
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(err instanceof Error ? err.message : String(err));
+    }
+    return;
+  }
+
+  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.end('Not Found');
+});
+
+server.listen(PORT, () => {
+  console.log(`[Server] 通知秒懂工坊（双端鉴权 + 花名册/防重/锁单 + MP4渲染）已启动: http://localhost:${PORT}`);
+});

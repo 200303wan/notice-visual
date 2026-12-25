@@ -1,0 +1,121 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background-color: #f7f8fa;
+    color: #0f172a;
+  }
+}
+
+/* Apple-grade spring & fluid transitions */
+@keyframes appleStepEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.988);
+    filter: blur(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes appleModalIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.94) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes appleDrawerIn {
+  0% {
+    opacity: 0.4;
+    transform: translateX(100%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes appleFadeIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.apple-step-enter {
+  animation: appleStepEnter 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.apple-modal-in {
+  animation: appleModalIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.apple-drawer-in {
+  animation: appleDrawerIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.apple-backdrop-in {
+  animation: appleFadeIn 0.26s ease-out both;
+}
+
+/* Smooth Apple accordion expand/collapse without layout jump */
+.apple-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.26s ease-out;
+}
+.apple-collapse[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.apple-collapse > div {
+  overflow: hidden;
+}
+
+/* Tactile iOS press physics */
+.apple-tap {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    opacity 0.2s ease;
+}
+.apple-tap:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Subtle macOS scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.65);
+}

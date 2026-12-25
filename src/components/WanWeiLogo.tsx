@@ -1,0 +1,56 @@
+import React from 'react';
+
+interface WanWeiLogoProps {
+  size?: number;
+  className?: string;
+}
+
+/**
+ * 简明见微 · WW Studio 专属极简徽标：
+ * - Apple 风格圆角矩形（Squircle）深曜石渐变底
+ * - 极简单笔几何「W」折线，利落无重影
+ * - 顶部暖金光点，寓意明朗清晰、一眼点亮重点
+ */
+export const WanWeiLogo: React.FC<WanWeiLogoProps> = ({ size = 34, className = '' }) => {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={`shrink-0 select-none ${className}`}
+      aria-label="简明见微 · WW Studio Logo"
+    >
+      <defs>
+        <linearGradient id="ww_bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#27272A" />
+          <stop offset="100%" stopColor="#09090B" />
+        </linearGradient>
+        <linearGradient id="ww_spark" x1="28" y1="12" x2="36" y2="22" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FDE68A" />
+          <stop offset="100%" stopColor="#F59E0B" />
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#ww_bg)" />
+      <rect
+        x="2.75"
+        y="2.75"
+        width="58.5"
+        height="58.5"
+        rx="15.25"
+        stroke="white"
+        strokeOpacity="0.14"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M15 24L22.2 44.5L32 28.5L41.8 44.5L49 24"
+        stroke="#FFFFFF"
+        strokeWidth="4.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="32" cy="17.5" r="3.6" fill="url(#ww_spark)" />
+    </svg>
+  );
+};
