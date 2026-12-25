@@ -53,4 +53,8 @@ export interface FormSubmission {
   values: Record<string, string>;
   /** 存放图片、签名或通用附件（PDF/Word/ZIP）的 DataURL */
   images: Record<string, UploadedImageItem[]>;
+  /** 发起人审核状态 */
+  reviewStatus?: 'pending' | 'approved' | 'rejected';
+  /** 退回补填原因备注 */
+  reviewNote?: string;
 }

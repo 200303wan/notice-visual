@@ -73,6 +73,8 @@ export interface NoticeTaskPublic {
   scheduleConfig?: ScheduleConfig;
   /** 同学端实时剩余名额参考 */
   currentCount?: number;
+  /** 发起人手动停止收集 */
+  closed?: boolean;
 }
 
 export interface NoticeTaskSummary {
@@ -85,6 +87,7 @@ export interface NoticeTaskSummary {
   updatedAt: string;
   submissionCount: number;
   rosterCount: number;
+  closed?: boolean;
 }
 
 export interface VoteTally {

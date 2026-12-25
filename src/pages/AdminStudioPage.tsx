@@ -44,6 +44,12 @@ import {
   Undo2,
   AlertTriangle,
   Clock,
+  PauseCircle,
+  PlayCircle,
+  CopyPlus,
+  KeyRound,
+  CheckCircle2,
+  RotateCcw,
 } from 'lucide-react';
 import { NoticeData, LLMConfig, PosterTheme } from '../types/notice';
 import { FormField, FormFieldType, FormSubmission } from '../types/form';
@@ -79,6 +85,7 @@ import {
   deleteAdminChainEntry,
   deleteAdminScheduleItem,
   deleteAdminSubmission,
+  deleteAdminTask,
   fetchAdminChain,
   fetchAdminSchedule,
   fetchAdminSubmissions,
@@ -100,6 +107,40 @@ const LLM_STORAGE_KEY = 'notice_visual_llm_config';
 const ACTIVE_SESSION_KEY = 'nv_active_admin_session';
 const SAVED_ROSTERS_KEY = 'nv_saved_class_rosters';
 const ADMIN_DRAFT_KEY = 'nv_admin_draft_v1';
+const ADMIN_KEYCHAIN_KEY = 'nv_admin_keychain_v1';
+
+interface KeychainEntry {
+  title: string;
+  passcode: string;
+}
+
+function loadKeychain(): Record<string, KeychainEntry> {
+  try {
+    return JSON.parse(localStorage.getItem(ADMIN_KEYCHAIN_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function saveToKeychain(taskId: string, title: string, passcode: string) {
+  try {
+    const cur = loadKeychain();
+    cur[taskId] = { title, passcode };
+    localStorage.setItem(ADMIN_KEYCHAIN_KEY, JSON.stringify(cur));
+  } catch {
+    // ignore
+  }
+}
+
+function removeFromKeychain(taskId: string) {
+  try {
+    const cur = loadKeychain();
+    delete cur[taskId];
+    localStorage.setItem(ADMIN_KEYCHAIN_KEY, JSON.stringify(cur));
+  } catch {
+    // ignore
+  }
+}
 
 interface SavedRoster {
   id: string;
@@ -994,6 +1035,7 @@ export const AdminStudioPage: React.FC = () => {
         });
         setActiveTask(updated);
         saveActiveSession(updated.id, adminPasscode.trim());
+        saveToKeychain(updated.id, updated.notice.title, adminPasscode.trim());
         setStatusNote('修改已保存，同学端链接内容已实时同步');
       } else {
         const { task } = await publishTask({
@@ -1015,6 +1057,7 @@ export const AdminStudioPage: React.FC = () => {
         });
         setActiveTask(task);
         saveActiveSession(task.id, adminPasscode.trim());
+        saveToKeychain(task.id, task.notice.title, adminPasscode.trim());
         setSubmissions([]);
         setChainEntries([]);
         setScheduleItems([]);
@@ -1129,6 +1172,7 @@ export const AdminStudioPage: React.FC = () => {
           .catch(() => {});
       }
       saveActiveSession(task.id, crossPasscodeInput.trim());
+      saveToKeychain(task.id, task.notice.title, crossPasscodeInput.trim());
       setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
       setCrossTaskInput('');
       setCrossPasscodeInput('');
@@ -1181,6 +1225,7 @@ export const AdminStudioPage: React.FC = () => {
           .catch(() => {});
       }
       saveActiveSession(task.id, unlockInput.trim());
+      saveToKeychain(task.id, task.notice.title, unlockInput.trim());
       setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
       setUnlockTarget(null);
       setUnlockInput('');
@@ -1268,14 +1313,92 @@ export const AdminStudioPage: React.FC = () => {
   const livePct =
     liveRoster.length > 0 ? Math.round((liveSubmitted.length / liveRoster.length) * 100) : 0;
 
-  // 异常 / 待补填记录检测（必填文字项为空、或含明显占位符）
+  // 异常 / 待补填记录检测（必填文字项为空、含明显占位符、或被老师标为「退回补填」）
   const anomalySubmissions = submissions.filter((sub) => {
+    if (sub.reviewStatus === 'rejected') return true;
     return fields.some((f) => {
       if (!f.required || f.type === 'image' || f.type === 'signature' || f.type === 'file') return false;
       const v = String(sub.values[f.id] || '').trim();
       return !v || /^(待填|待定|xxx|test|测试|无数据)$/i.test(v);
     });
   });
+
+  // 提前停止收集 / 恢复收集
+  const handleToggleCloseTask = async () => {
+    if (!activeTask || !adminPasscode.trim()) return;
+    const nextClosed = !activeTask.closed;
+    try {
+      const updated = await updateTask(activeTask.id, adminPasscode.trim(), { closed: nextClosed });
+      setActiveTask(updated);
+      await refreshTaskList();
+      setStatusNote(nextClosed ? '已手动停止本次收集，同学端将无法再提交' : '已恢复收集，同学可继续填报');
+    } catch (err) {
+      alert(err instanceof Error ? err.message : '操作失败');
+    }
+  };
+
+  // 彻底删除当前任务（清理测试任务或已归档任务）
+  const handleDeleteCurrentTask = async () => {
+    if (!activeTask || !adminPasscode.trim()) return;
+    if (!confirm(`确认彻底删除《${activeTask.notice.title}》及其全部收集数据？此操作不可撤销！`)) {
+      return;
+    }
+    try {
+      await deleteAdminTask(activeTask.id, adminPasscode.trim());
+      removeFromKeychain(activeTask.id);
+      handleStartNewTask();
+      await refreshTaskList();
+      setStatusNote('已彻底删除该任务及关联数据');
+    } catch (err) {
+      alert(err instanceof Error ? err.message : '删除失败');
+    }
+  };
+
+  // 复制此任务再发一次（周期性任务一键复用模板）
+  const handleDuplicateAsNewTask = () => {
+    if (!activeTask) return;
+    clearActiveSession();
+    setActiveTask(null);
+    setSubmissions([]);
+    setChainEntries([]);
+    setScheduleItems([]);
+    setVoteTally(null);
+    setNotice((prev) => ({ ...prev, title: `${prev.title}（新）` }));
+    setStep(2);
+    setStatusNote('已复用全部字段、花名册与规则！只需改一下标题和截止时间即可重新发布');
+  };
+
+  // 审核通过 / 退回补填（一键生成带链接的补填提醒文案）
+  const handleReviewSubmission = async (
+    sub: FormSubmission,
+    nextStatus: 'approved' | 'rejected'
+  ) => {
+    if (!activeTask || !adminPasscode.trim()) return;
+    let note = '';
+    if (nextStatus === 'rejected') {
+      const input = prompt('请输入退回补填原因（将自动生成给同学的微信提醒文案）：', '部分信息或图片不够清晰，请重新提交覆盖');
+      if (input === null) return;
+      note = input.trim() || '请核对并补充填写内容';
+    }
+    try {
+      await updateAdminSubmission(activeTask.id, sub.id, {}, adminPasscode.trim(), {
+        reviewStatus: nextStatus,
+        reviewNote: note,
+      });
+      setSubmissions((prev) =>
+        prev.map((x) => (x.id === sub.id ? { ...x, reviewStatus: nextStatus, reviewNote: note } : x))
+      );
+      if (nextStatus === 'rejected') {
+        const nameF = fields.find((f) => /姓名/.test(f.label));
+        const who = (nameF && sub.values[nameF.id]) || '同学';
+        const msg = `【补填提醒】${who}你好，你在《${activeTask.notice.title}》提交的材料需要修改：${note}。\n请点击原链接重新提交覆盖即可：${studentUrl}`;
+        navigator.clipboard?.writeText(msg);
+        setStatusNote(`已标记「${who}」为退回补填，并已复制微信提醒文案！`);
+      }
+    } catch (err) {
+      alert(err instanceof Error ? err.message : '审核状态保存失败');
+    }
+  };
 
   // 截止时间过期预警检测
   const deadlineWarningExpired = (() => {
@@ -2842,9 +2965,18 @@ export const AdminStudioPage: React.FC = () => {
             {/* 顶部：链接 + 二维码 */}
             <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col md:flex-row items-center justify-between gap-6">
               <div className="flex-1 w-full space-y-4">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      activeTask.closed ? 'bg-rose-500' : 'bg-emerald-500'
+                    }`}
+                  />
                   <h2 className="text-lg font-bold text-slate-900">{activeTask.notice.title}</h2>
+                  {activeTask.closed && (
+                    <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[11px] font-semibold">
+                      已停止收集
+                    </span>
+                  )}
                 </div>
 
                 <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
@@ -2942,10 +3074,42 @@ export const AdminStudioPage: React.FC = () => {
                     <Clock className="w-3.5 h-3.5" /> 延期 +24h
                   </button>
                   <button
+                    onClick={handleToggleCloseTask}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
+                      activeTask.closed
+                        ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
+                        : 'bg-amber-50 hover:bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {activeTask.closed ? (
+                      <>
+                        <PlayCircle className="w-3.5 h-3.5" /> 恢复收集
+                      </>
+                    ) : (
+                      <>
+                        <PauseCircle className="w-3.5 h-3.5" /> 停止收集
+                      </>
+                    )}
+                  </button>
+                  <button
+                    onClick={handleDuplicateAsNewTask}
+                    className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                    title="复用本任务的字段与名单，5秒再发一次新任务"
+                  >
+                    <CopyPlus className="w-3.5 h-3.5" /> 复用为新任务
+                  </button>
+                  <button
                     onClick={() => setStep(2)}
                     className="px-3.5 py-2 rounded-xl text-slate-500 hover:text-slate-900 text-xs font-medium cursor-pointer"
                   >
                     修改内容
+                  </button>
+                  <button
+                    onClick={handleDeleteCurrentTask}
+                    className="px-3 py-2 rounded-xl text-slate-400 hover:text-rose-600 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                    title="彻底删除此任务及数据"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> 删除
                   </button>
                 </div>
               </div>
@@ -3698,13 +3862,42 @@ export const AdminStudioPage: React.FC = () => {
                             <td className="py-3 px-3 text-slate-400 whitespace-nowrap">
                               {sub.submittedAt}
                             </td>
-                            <td className="py-3 px-3 text-right">
-                              <button
-                                onClick={() => handleDeleteSub(sub.id)}
-                                className="text-slate-300 hover:text-rose-600 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                            <td className="py-3 px-3 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleReviewSubmission(sub, 'approved')}
+                                  title="标记为已审核通过"
+                                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold inline-flex items-center gap-0.5 cursor-pointer ${
+                                    sub.reviewStatus === 'approved'
+                                      ? 'bg-emerald-100 text-emerald-700'
+                                      : 'bg-slate-100 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700'
+                                  }`}
+                                >
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  {sub.reviewStatus === 'approved' ? '已审' : '通过'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleReviewSubmission(sub, 'rejected')}
+                                  title={sub.reviewNote ? `退回原因：${sub.reviewNote}` : '退回补填并复制提醒文案'}
+                                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold inline-flex items-center gap-0.5 cursor-pointer ${
+                                    sub.reviewStatus === 'rejected'
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : 'bg-slate-100 text-slate-500 hover:bg-amber-50 hover:text-amber-800'
+                                  }`}
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  {sub.reviewStatus === 'rejected' ? '待补' : '退回'}
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteSub(sub.id)}
+                                  className="text-slate-300 hover:text-rose-600 cursor-pointer ml-1"
+                                  title="删除该条记录"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -3889,7 +4082,8 @@ export const AdminStudioPage: React.FC = () => {
                     <button
                       onClick={() => {
                         setUnlockTarget(t);
-                        setUnlockInput('');
+                        const kc = loadKeychain()[t.id];
+                        setUnlockInput(kc?.passcode || '');
                         setUnlockError('');
                       }}
                       className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 text-xs font-semibold shrink-0 transition cursor-pointer"
@@ -3899,6 +4093,50 @@ export const AdminStudioPage: React.FC = () => {
                   </div>
                 ))
               )}
+            </div>
+
+            {/* 个人任务钥匙串备份与恢复（防换设备忘口令） */}
+            <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-slate-500 inline-flex items-center gap-1">
+                <KeyRound className="w-3.5 h-3.5" /> 任务钥匙串（防忘口令）
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const kc = loadKeychain();
+                    const count = Object.keys(kc).length;
+                    if (count === 0) {
+                      alert('当前本机尚未保存任何任务口令');
+                      return;
+                    }
+                    const backup = btoa(unescape(encodeURIComponent(JSON.stringify(kc))));
+                    navigator.clipboard?.writeText(backup);
+                    setStatusNote(`已复制 ${count} 个任务的钥匙串备份码，可发到微信文件传输助手保存`);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer"
+                >
+                  备份钥匙串
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const code = prompt('请粘贴之前备份的任务钥匙串码：');
+                    if (!code?.trim()) return;
+                    try {
+                      const parsed = JSON.parse(decodeURIComponent(escape(atob(code.trim()))));
+                      const merged = { ...loadKeychain(), ...parsed };
+                      localStorage.setItem(ADMIN_KEYCHAIN_KEY, JSON.stringify(merged));
+                      setStatusNote(`已成功导入钥匙串（共 ${Object.keys(merged).length} 把任务钥匙）`);
+                    } catch {
+                      alert('钥匙串格式无效，请确认完整复制');
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-slate-400 text-slate-600 font-medium cursor-pointer"
+                >
+                  导入
+                </button>
+              </div>
             </div>
           </div>
         </div>

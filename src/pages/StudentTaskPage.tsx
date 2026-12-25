@@ -288,11 +288,28 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
   }
 
   const { notice, fields } = task;
-  const isExpired = Boolean(
-    task.deadlineAt &&
-      !Number.isNaN(Date.parse(task.deadlineAt)) &&
-      Date.now() > Date.parse(task.deadlineAt)
-  );
+  const isClosed = Boolean(task.closed);
+  const isExpired =
+    isClosed ||
+    Boolean(
+      task.deadlineAt &&
+        !Number.isNaN(Date.parse(task.deadlineAt)) &&
+        Date.now() > Date.parse(task.deadlineAt)
+    );
+
+  // 计算当前全部图片/附件的编码总字节数，前置拦截超出 5.2MB 云端请求体上限
+  const calcTotalAttachmentBytes = (
+    imgMap: Record<string, UploadedImageItem[]>,
+    extra: UploadedImageItem[] = []
+  ) => {
+    let total = 0;
+    for (const arr of Object.values(imgMap)) {
+      for (const it of arr || []) total += (it.dataUrl || '').length;
+    }
+    for (const it of extra) total += (it.dataUrl || '').length;
+    return total;
+  };
+  const MAX_TOTAL_PAYLOAD_BYTES = 5_200_000;
 
   const conditionVals = notice.conditions.map((c) => answers[c.id]);
   const hasFailedEligibility = conditionVals.some((v) => v === false);
@@ -333,6 +350,10 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
       const dataUrl = file.type.startsWith('image/')
         ? await readFileAsCompressedDataUrl(file)
         : await readRawFileAsDataUrl(file);
+      if (calcTotalAttachmentBytes(formImages, [...added, { name: file.name, dataUrl }]) > MAX_TOTAL_PAYLOAD_BYTES) {
+        alert(`所有附件总大小将超过 5MB 云端上限，已跳过《${file.name}》。请精简附件数量或压缩后再上传。`);
+        break;
+      }
       added.push({ name: file.name, dataUrl });
     }
     if (added.length > 0) {
@@ -348,6 +369,10 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
     const added: UploadedImageItem[] = [];
     for (const file of Array.from(files)) {
       const dataUrl = await readFileAsCompressedDataUrl(file);
+      if (calcTotalAttachmentBytes(formImages, [...added, { name: file.name, dataUrl }]) > MAX_TOTAL_PAYLOAD_BYTES) {
+        alert(`已上传图片/附件总大小将超过 5MB 上限，请减少数量后再试`);
+        break;
+      }
       added.push({ name: file.name, dataUrl });
     }
     setFormImages((prev) => ({
@@ -392,6 +417,11 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
           // ignore invalid regex
         }
       }
+    }
+
+    if (calcTotalAttachmentBytes(formImages) > MAX_TOTAL_PAYLOAD_BYTES) {
+      alert('当前上传的所有图片/文件总大小超过 5MB 云端上限，请删除部分附件后再提交');
+      return;
     }
 
     if (isPreview) {
@@ -455,6 +485,11 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
       setVoteError('请至少选择一个候选项');
       return;
     }
+    if (calcTotalAttachmentBytes(formImages) > MAX_TOTAL_PAYLOAD_BYTES) {
+      alert('当前上传的所有图片/文件总大小超过 5MB 云端上限，请删除部分附件后再提交');
+      return;
+    }
+
     if (isPreview) {
       setBallotCode('PREVIEW-VOTE');
       return;
@@ -494,6 +529,11 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
       setChainError('请填写你的姓名');
       return;
     }
+    if (calcTotalAttachmentBytes(formImages) > MAX_TOTAL_PAYLOAD_BYTES) {
+      alert('当前上传的所有图片/文件总大小超过 5MB 云端上限，请删除部分附件后再提交');
+      return;
+    }
+
     if (isPreview) {
       setChainJoined(true);
       setChainEntries((prev) => [
@@ -536,6 +576,11 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
       setScheduleError('请至少勾选 1 个你有空的时段');
       return;
     }
+    if (calcTotalAttachmentBytes(formImages) > MAX_TOTAL_PAYLOAD_BYTES) {
+      alert('当前上传的所有图片/文件总大小超过 5MB 云端上限，请删除部分附件后再提交');
+      return;
+    }
+
     if (isPreview) {
       setScheduleSaved(true);
       return;
@@ -770,6 +815,20 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
               </div>
             </div>
           </section>
+        )}
+
+        {isExpired && (
+          <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center shadow-[0_2px_12px_rgba(0,0,0,0.02)] space-y-2">
+            <Lock className="w-7 h-7 text-slate-400 mx-auto" />
+            <h3 className="text-base font-bold text-slate-900">
+              {isClosed ? '发起人已停止本次收集' : '本次收集已截止'}
+            </h3>
+            <p className="text-xs text-slate-500">
+              {isClosed
+                ? `本次收集已由 ${notice.sender} 手动关闭，如需补交请联系发起人。`
+                : `已于 ${task.deadlineAt?.replace('T', ' ')} 自动锁单，如需补交请联系 ${notice.sender}。`}
+            </p>
+          </div>
         )}
 
         {/* 4. 匿名投票区 OR 极简填报表 */}

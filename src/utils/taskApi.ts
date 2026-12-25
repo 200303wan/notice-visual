@@ -113,6 +113,7 @@ export interface TaskPayload {
   voteConfig?: VoteConfig;
   chainConfig?: ChainConfig;
   scheduleConfig?: ScheduleConfig;
+  closed?: boolean;
 }
 
 export async function publishTask(
@@ -314,7 +315,8 @@ export async function updateAdminSubmission(
   taskId: string,
   subId: string,
   values: Record<string, string>,
-  adminPasscode: string
+  adminPasscode: string,
+  extra?: { reviewStatus?: 'pending' | 'approved' | 'rejected'; reviewNote?: string }
 ): Promise<void> {
   const res = await fetch(
     `/api/admin/tasks/${encodeURIComponent(taskId)}/submissions/${encodeURIComponent(subId)}`,
@@ -324,11 +326,20 @@ export async function updateAdminSubmission(
         'Content-Type': 'application/json',
         'X-Admin-Passcode': adminPasscode,
       },
-      body: JSON.stringify({ values }),
+      body: JSON.stringify({ values, ...(extra || {}) }),
     }
   );
   const data = await res.json();
   if (!res.ok || !data.ok) throw new Error(data.error || '修改保存失败');
+}
+
+export async function deleteAdminTask(taskId: string, adminPasscode: string): Promise<void> {
+  const res = await fetch(`/api/admin/tasks/${encodeURIComponent(taskId)}`, {
+    method: 'DELETE',
+    headers: { 'X-Admin-Passcode': adminPasscode },
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) throw new Error(data.error || '删除任务失败');
 }
 
 export async function deleteAdminSubmission(

@@ -216,9 +216,29 @@ export default async (req: Request, context: Context) => {
         voteConfig: body.voteConfig !== undefined ? body.voteConfig : task.voteConfig,
         chainConfig: body.chainConfig !== undefined ? body.chainConfig : task.chainConfig,
         scheduleConfig: body.scheduleConfig !== undefined ? body.scheduleConfig : task.scheduleConfig,
+        closed: body.closed !== undefined ? Boolean(body.closed) : Boolean(task.closed),
       };
       await tasksStore().setJSON(id, updated);
       return json({ ok: true, task: stripSecret(updated) });
+    }
+
+    // ---------- 发起人：彻底删除任务及全部关联数据 ----------
+    m = path.match(/^\/admin\/tasks\/([^/]+)$/);
+    if (m && method === 'DELETE') {
+      const id = decodeURIComponent(m[1]);
+      const task = (await tasksStore().get(id, { type: 'json' })) as Task | null;
+      if (!task) return json({ ok: false, error: '任务不存在' }, 404);
+      const denied = await checkAdmin(task, passcode);
+      if (denied) return denied;
+      const stores = [subsStore(), votersStore(), ballotsStore(), chainsStore(), schedulesStore()];
+      await Promise.all(
+        stores.map(async (st) => {
+          const { blobs } = await st.list({ prefix: `${id}/` });
+          await Promise.all(blobs.map((b) => st.delete(b.key)));
+        })
+      );
+      await tasksStore().delete(id);
+      return json({ ok: true });
     }
 
     // ---------- 发起人：查看汇总（图片另行按人拉取，避免单次响应超过 6MB）----------
@@ -268,6 +288,8 @@ export default async (req: Request, context: Context) => {
       const updatedSub = {
         ...existing,
         values: { ...(existing.values || {}), ...(body.values || {}) },
+        reviewStatus: body.reviewStatus !== undefined ? body.reviewStatus : existing.reviewStatus,
+        reviewNote: body.reviewNote !== undefined ? body.reviewNote : existing.reviewNote,
       };
       await subsStore().setJSON(`${id}/${subId}`, updatedSub);
       return json({ ok: true, item: updatedSub });
@@ -309,6 +331,9 @@ export default async (req: Request, context: Context) => {
       const taskId = decodeURIComponent(m[1]);
       const task = (await tasksStore().get(taskId, { type: 'json' })) as Task | null;
       if (!task) return json({ ok: false, error: '该通知任务不存在' }, 404);
+      if (task.closed) {
+        return json({ ok: false, closed: true, error: '发起人已停止本次收集，无法继续提交' }, 410);
+      }
 
       if (task.deadlineAt) {
         // datetime-local 无时区，按北京时间解释
@@ -383,6 +408,9 @@ export default async (req: Request, context: Context) => {
       const task = (await tasksStore().get(taskId, { type: 'json' })) as Task | null;
       if (!task || task.collectionMode !== 'vote' || !task.voteConfig) {
         return json({ ok: false, error: '该投票任务不存在' }, 404);
+      }
+      if (task.closed) {
+        return json({ ok: false, closed: true, error: '发起人已结束本次投票' }, 410);
       }
       if (task.deadlineAt) {
         const ms = Date.parse(`${task.deadlineAt}:00+08:00`);
@@ -574,6 +602,9 @@ export default async (req: Request, context: Context) => {
       if (!task || task.collectionMode !== 'chain') {
         return json({ ok: false, error: '接龙任务不存在' }, 404);
       }
+      if (task.closed) {
+        return json({ ok: false, closed: true, error: '发起人已结束本次接龙' }, 410);
+      }
       if (task.deadlineAt) {
         const ms = Date.parse(`${task.deadlineAt}:00+08:00`);
         if (!Number.isNaN(ms) && Date.now() > ms) {
@@ -649,6 +680,9 @@ export default async (req: Request, context: Context) => {
       const task = (await tasksStore().get(taskId, { type: 'json' })) as Task | null;
       if (!task || task.collectionMode !== 'schedule') {
         return json({ ok: false, error: '约时间任务不存在' }, 404);
+      }
+      if (task.closed) {
+        return json({ ok: false, closed: true, error: '发起人已结束本次约时间' }, 410);
       }
       if (task.deadlineAt) {
         const ms = Date.parse(`${task.deadlineAt}:00+08:00`);
