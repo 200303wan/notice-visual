@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import { cleanSubmission, validateTask } from './task-guards.mjs';
 import { fileURLToPath } from 'node:url';
 import { bundle } from '@remotion/bundler';
 import { renderMedia, selectComposition } from '@remotion/renderer';
@@ -51,7 +52,7 @@ function stripSecret(task) {
 
 /** 仅向同学端暴露必要字段（隐藏口令哈希、花名册与原模板 base64 减小传输） */
 function stripForStudent(task) {
-  const { adminPasscodeHash, roster, templateXlsxBase64, ...studentPub } = task;
+  const { adminPasscodeHash, roster, templateXlsxBase64, webhookUrl, versionHistory, ...studentPub } = task;
   return studentPub;
 }
 
@@ -184,11 +185,13 @@ const server = http.createServer(async (req, res) => {
         templateXlsxBase64,
         templateHeaderRowIndex,
       } = body;
-      if (!notice || !adminPasscode || String(adminPasscode).trim().length < 4) {
-        sendJson(res, 400, { ok: false, error: '请填写通知内容，并设置至少 4 位管理口令' });
+      if (!notice || !adminPasscode || String(adminPasscode).trim().length < 6) {
+        sendJson(res, 400, { ok: false, error: '请填写通知内容，并设置至少 6 位管理口令' });
         return;
       }
 
+      if (['vote','chain','schedule'].includes(collectionMode)) { sendJson(res,400,{ok:false,error:'本地服务暂不支持投票、接龙及约时间的跨端收集，请使用 Netlify 云端服务。'}); return; }
+      const invalid = validateTask(body); if (invalid) { sendJson(res,400,{ok:false,error:invalid}); return; }
       const now = new Date().toLocaleString('zh-CN', { hour12: false });
       const id = `t_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`;
       const newTask = {
@@ -203,6 +206,7 @@ const server = http.createServer(async (req, res) => {
         imageNamingRule: imageNamingRule || 'seq_id_name',
         roster: Array.isArray(roster) ? roster : [],
         deadlineAt: deadlineAt || '',
+        maxSubmissions: Math.max(0,Number(body.maxSubmissions)||0),
         templateXlsxBase64: templateXlsxBase64 || '',
         templateHeaderRowIndex: typeof templateHeaderRowIndex === 'number' ? templateHeaderRowIndex : 0,
       };
@@ -253,6 +257,8 @@ const server = http.createServer(async (req, res) => {
             ? body.templateHeaderRowIndex
             : tasks[idx].templateHeaderRowIndex,
       };
+      const invalid = validateTask(updated,{existing:tasks[idx],checkDate:body.deadlineAt !== undefined && body.deadlineAt !== tasks[idx].deadlineAt}); if(invalid){sendJson(res,400,{ok:false,error:invalid});return;}
+      updated.versionHistory=[{updatedAt:tasks[idx].updatedAt,title:tasks[idx].notice?.title||'',deadline:tasks[idx].notice?.deadline||'',fieldLabels:(tasks[idx].fields||[]).map(f=>f.label)},...(tasks[idx].versionHistory||[])].slice(0,10);
       tasks[idx] = updated;
       writeJsonFile(TASKS_FILE, tasks);
       sendJson(res, 200, { ok: true, task: stripSecret(updated) });
@@ -283,6 +289,16 @@ const server = http.createServer(async (req, res) => {
 
   // 发起人删除单条记录
   const adminDelSubMatch = pathname.match(/^\/api\/admin\/tasks\/([^/]+)\/submissions\/([^/]+)$/);
+  if (adminDelSubMatch && req.method === 'PUT') {
+    const taskId=decodeURIComponent(adminDelSubMatch[1]), subId=decodeURIComponent(adminDelSubMatch[2]);
+    const task=readJsonFile(TASKS_FILE).find(t=>t.id===taskId);
+    if(!task || !passcodeHeader || hashPasscode(passcodeHeader)!==task.adminPasscodeHash){sendJson(res,403,{ok:false,error:'管理口令错误或任务不存在'});return;}
+    const body=await readJsonBody(req), all=readJsonFile(SUBMISSIONS_FILE), idx=all.findIndex(s=>s.noticeId===taskId&&s.id===subId);
+    if(idx===-1){sendJson(res,404,{ok:false,error:'记录不存在'});return;}
+    if(body.reviewStatus!==undefined&&!['pending','approved','returned'].includes(body.reviewStatus)){sendJson(res,400,{ok:false,error:'审核状态无效'});return;}
+    all[idx]={...all[idx],values:{...all[idx].values,...(body.values||{})},...(body.reviewStatus!==undefined?{reviewStatus:body.reviewStatus,reviewNote:String(body.reviewNote||'').slice(0,500)}:{})};
+    writeJsonFile(SUBMISSIONS_FILE,all);sendJson(res,200,{ok:true,item:all[idx]});return;
+  }
   if (adminDelSubMatch && req.method === 'DELETE') {
     const taskId = decodeURIComponent(adminDelSubMatch[1]);
     const subId = decodeURIComponent(adminDelSubMatch[2]);
@@ -331,7 +347,7 @@ const server = http.createServer(async (req, res) => {
 
       // 1) 到期自动锁单检查（借鉴 EasyPicker）
       if (task.deadlineAt) {
-        const deadlineMs = Date.parse(task.deadlineAt);
+        const deadlineMs = Date.parse(task.deadlineAt + ':00+08:00');
         if (!Number.isNaN(deadlineMs) && Date.now() > deadlineMs) {
           sendJson(res, 410, {
             ok: false,
@@ -348,9 +364,11 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
+      const cleaned = cleanSubmission(task, body.submission);
+      if (cleaned.error) { sendJson(res,400,{ok:false,error:cleaned.error}); return; }
       const overwrite = Boolean(body.overwrite);
       const all = readJsonFile(SUBMISSIONS_FILE);
-      const submitterKey = getSubmitterKey(task, body.submission.values);
+      const submitterKey = getSubmitterKey(task, cleaned.values);
 
       // 2) 防重复检测 & 自助覆盖更新（借鉴 EasyPicker）
       let existingIdx = -1;
@@ -360,7 +378,8 @@ const server = http.createServer(async (req, res) => {
         );
       }
 
-      if (existingIdx !== -1 && !overwrite) {
+      if (existingIdx === -1 && task.maxSubmissions > 0 && all.filter(s=>s.noticeId===taskId).length >= task.maxSubmissions) { sendJson(res,410,{ok:false,full:true,error:'名额已满'}); return; }
+      if (existingIdx !== -1 && (!overwrite || !body.receiptCode || String(body.receiptCode).trim().toUpperCase() !== String(all[existingIdx].receiptCode || '').toUpperCase())) {
         sendJson(res, 409, {
           ok: false,
           duplicate: true,
@@ -370,12 +389,12 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      const receiptCode = `R${Date.now().toString().slice(-6)}${crypto.randomBytes(1).toString('hex').toUpperCase()}`;
+      const receiptCode = 'R'+crypto.randomBytes(12).toString('hex').toUpperCase();
       const record = {
-        ...body.submission,
+        values: cleaned.values, images: cleaned.images,
         id: existingIdx !== -1 ? all[existingIdx].id : `sub_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
         noticeId: taskId,
-        receiptCode,
+        receiptCode, reviewStatus:'pending', reviewNote:'',
         submittedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
       };
 

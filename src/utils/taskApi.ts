@@ -16,6 +16,7 @@ import {
 const LOCAL_TASKS_KEY = 'nv_local_tasks_v2';
 const LOCAL_SUBS_KEY = 'nv_local_subs_v2';
 const KNOWN_IDS_KEY = 'nv_known_task_ids';
+const localOnly = () => ['localhost','127.0.0.1'].includes(window.location.hostname);
 
 function getKnownIds(): string[] {
   try {
@@ -129,7 +130,7 @@ export async function publishTask(
     rememberTaskId(data.task.id);
     return { task: data.task, mode: 'server' };
   } catch (err) {
-    if (err instanceof TypeError || String(err).includes('Failed to fetch')) {
+    if (localOnly() && (err instanceof TypeError || String(err).includes('Failed to fetch'))) {
       const now = new Date().toLocaleString('zh-CN', { hour12: false });
       const id = `t_${Date.now().toString(36)}`;
       const localTask: StoredLocalTask = {
@@ -168,7 +169,7 @@ export async function updateTask(
     if (!res.ok || !data.ok) throw new Error(data.error || '更新失败');
     return data.task;
   } catch (err) {
-    if (err instanceof TypeError || String(err).includes('Failed to fetch')) {
+    if (localOnly() && (err instanceof TypeError || String(err).includes('Failed to fetch'))) {
       const all = readLocalTasks();
       const idx = all.findIndex((t) => t.id === taskId);
       if (idx === -1) throw new Error('任务不存在');
@@ -195,10 +196,10 @@ export async function fetchPublicTask(taskId: string): Promise<NoticeTaskPublic>
     if (!res.ok || !data.ok) throw new Error(data.error || '任务不存在');
     return data.task;
   } catch (err) {
-    if (err instanceof TypeError || String(err).includes('Failed to fetch')) {
+    if (localOnly() && (err instanceof TypeError || String(err).includes('Failed to fetch'))) {
       const found = readLocalTasks().find((t) => t.id === taskId);
       if (!found) throw new Error('该通知任务不存在或已下线');
-      const { adminPasscode: _, ...pub } = found;
+      const { adminPasscode: _, roster, templateXlsxBase64, webhookUrl, ...pub } = found;
       return pub;
     }
     throw err;
@@ -214,13 +215,13 @@ export type SubmitResult =
 export async function submitStudentResponse(
   taskId: string,
   submission: Omit<FormSubmission, 'id' | 'noticeId' | 'submittedAt'>,
-  overwrite = false
+  overwrite = false, receiptCode = ''
 ): Promise<SubmitResult> {
   try {
     const res = await fetch(`/api/public/tasks/${encodeURIComponent(taskId)}/submit`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ submission, overwrite }),
+      body: JSON.stringify({ submission, overwrite, receiptCode }),
     });
     const data = await res.json();
     if (res.status === 409 && data.duplicate) {
@@ -245,20 +246,8 @@ export async function submitStudentResponse(
       updated: data.updated,
     };
   } catch (err) {
-    if (err instanceof TypeError || String(err).includes('Failed to fetch')) {
-      const receiptCode = `R${Date.now().toString().slice(-6)}`;
-      const submittedAt = new Date().toLocaleString('zh-CN', { hour12: false });
-      const all = readLocalSubs();
-      all.push({
-        ...submission,
-        id: `sub_${Date.now()}`,
-        noticeId: taskId,
-        submittedAt,
-        receiptCode,
-      });
-      writeLocalSubs(all);
-      return { ok: true, receiptCode, submittedAt };
-    }
+    // A network error is not proof that an answer reached the publisher.
+    if (err instanceof TypeError) throw new Error('无法联系服务端，未确认提交。请保留页面并重试。');
     throw err;
   }
 }
@@ -296,7 +285,7 @@ export async function fetchAdminSubmissions(
     await Promise.all([worker(), worker(), worker(), worker()]);
     return { task: data.task, items };
   } catch (err) {
-    if (err instanceof TypeError || String(err).includes('Failed to fetch')) {
+    if (localOnly() && (err instanceof TypeError || String(err).includes('Failed to fetch'))) {
       const found = readLocalTasks().find((t) => t.id === taskId);
       if (!found) throw new Error('任务不存在');
       if (found.adminPasscode !== adminPasscode.trim()) {
@@ -314,7 +303,8 @@ export async function updateAdminSubmission(
   taskId: string,
   subId: string,
   values: Record<string, string>,
-  adminPasscode: string
+  adminPasscode: string,
+  review?: {reviewStatus: 'pending'|'approved'|'returned'; reviewNote?: string}
 ): Promise<void> {
   const res = await fetch(
     `/api/admin/tasks/${encodeURIComponent(taskId)}/submissions/${encodeURIComponent(subId)}`,
@@ -324,7 +314,7 @@ export async function updateAdminSubmission(
         'Content-Type': 'application/json',
         'X-Admin-Passcode': adminPasscode,
       },
-      body: JSON.stringify({ values }),
+      body: JSON.stringify({ values, ...review }),
     }
   );
   const data = await res.json();
@@ -347,7 +337,7 @@ export async function deleteAdminSubmission(
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error(data.error || '删除失败');
   } catch (err) {
-    if (err instanceof TypeError || String(err).includes('Failed to fetch')) {
+    if (localOnly() && (err instanceof TypeError || String(err).includes('Failed to fetch'))) {
       const all = readLocalSubs();
       writeLocalSubs(all.filter((s) => !(s.noticeId === taskId && s.id === subId)));
       return;

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import QRCode from 'qrcode';
 import {
   FileSpreadsheet,
@@ -82,6 +82,8 @@ import {
 import { recognizeNoticeImage } from '../utils/ocrHelper';
 import { PosterView } from '../components/PosterView';
 import { VideoStudioView } from '../components/VideoStudioView';
+import { StudentTaskPage } from './StudentTaskPage';
+import { deadlineLabel, deadlineMs, suggestDeadline, fieldsForText, isOrdinaryForm, isSpecialMode, rosterProgress, validateFieldSetup, fieldError, isVisible } from '../utils/workflow';
 import { WanWeiLogo } from '../components/WanWeiLogo';
 
 type WizardStep = 1 | 2 | 3;
@@ -140,7 +142,7 @@ function clearActiveSession() {
 function loadLLMConfig(): LLMConfig {
   try {
     const raw = localStorage.getItem(LLM_STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) return { ...JSON.parse(raw), apiKey: '' };
   } catch {
     // ignore
   }
@@ -151,27 +153,58 @@ function loadLLMConfig(): LLMConfig {
   };
 }
 
+
+const DRAFT_KEY = 'nv_draft_v2';
+const TEMPLATES_KEY = 'nv_task_templates_v2';
+type Draft = {
+  mode: CollectionMode; raw: string; parsedRaw: string; notice: NoticeData;
+  fields: FormField[]; deadline: string; step: 1 | 2; savedAt: string;
+  vote: VoteConfig; chain: ChainConfig; schedule: ScheduleConfig;
+  sourceFileName: string; importedFiles: string[]; templateHeaderRowIndex: number;
+  imageNamingRule: ImageNamingRule; maxSubmissions: number;
+};
+function readDraft(): Draft | null {
+  if (loadActiveSession()) return null;
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY) || localStorage.getItem(DRAFT_KEY);
+    const d = raw ? JSON.parse(raw) : null;
+    return d && typeof d.raw === 'string' && Array.isArray(d.fields) && d.notice ? d : null;
+  } catch { return null; }
+}
+function clearDraft() {
+  try { sessionStorage.removeItem(DRAFT_KEY); localStorage.removeItem(DRAFT_KEY); } catch {}
+}
+
 export const AdminStudioPage: React.FC = () => {
-  const [step, setStep] = useState<WizardStep>(1);
+  const [restoredDraft] = useState(readDraft);
+  const [templates, setTemplates] = useState<{id:string; name:string; draft:Draft}[]>(() => {
+    try { return JSON.parse(localStorage.getItem(TEMPLATES_KEY) || '[]'); } catch { return []; }
+  });
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [persistDraft, setPersistDraft] = useState(() => { try { return Boolean(localStorage.getItem(DRAFT_KEY)); } catch { return false; } });
+  const [draftStatus, setDraftStatus] = useState(restoredDraft ? '已恢复上次草稿' : '');
+  const modeDrafts = useRef<Partial<Record<CollectionMode, { raw: string; parsedRaw: string; notice: NoticeData; fields: FormField[]; source: string; imported: string[]; template: string; header: number }>>>({});
+  const [undoFields, setUndoFields] = useState<FormField[] | null>(null);
+  const [step, setStep] = useState<WizardStep>(restoredDraft?.step || 1);
 
   // 编辑状态
-  const [collectionMode, setCollectionMode] = useState<CollectionMode>('info');
-  const [sourceFileName, setSourceFileName] = useState<string>('');
-  const [importedFiles, setImportedFiles] = useState<string[]>([]);
-  const [rawText, setRawText] = useState<string>('');
-  const [lastParsedRaw, setLastParsedRaw] = useState<string>('');
-  const [notice, setNotice] = useState<NoticeData>(() => parseNoticeLocally(''));
+  const [collectionMode, setCollectionMode] = useState<CollectionMode>(restoredDraft?.mode || 'info');
+  const [sourceFileName, setSourceFileName] = useState<string>(restoredDraft?.sourceFileName || '');
+  const [importedFiles, setImportedFiles] = useState<string[]>(restoredDraft?.importedFiles || []);
+  const [rawText, setRawText] = useState<string>(restoredDraft?.raw || '');
+  const [lastParsedRaw, setLastParsedRaw] = useState<string>(restoredDraft?.parsedRaw || '');
+  const [notice, setNotice] = useState<NoticeData>(() => restoredDraft?.notice || parseNoticeLocally(''));
   const [fields, setFields] = useState<FormField[]>(() =>
-    buildFieldsForMode('info', parseNoticeLocally(''))
+    restoredDraft?.fields || buildFieldsForMode('info', parseNoticeLocally(''))
   );
-  const [imageNamingRule, setImageNamingRule] = useState<ImageNamingRule>('seq_id_name');
+  const [imageNamingRule, setImageNamingRule] = useState<ImageNamingRule>(restoredDraft?.imageNamingRule || 'seq_id_name');
   const [adminPasscode, setAdminPasscode] = useState<string>('');
   const [rosterText, setRosterText] = useState<string>('');
-  const [deadlineAt, setDeadlineAt] = useState<string>('');
+  const [deadlineAt, setDeadlineAt] = useState<string>(restoredDraft?.deadline || '');
   const [templateXlsxBase64, setTemplateXlsxBase64] = useState<string>('');
-  const [templateHeaderRowIndex, setTemplateHeaderRowIndex] = useState<number>(1);
+  const [templateHeaderRowIndex, setTemplateHeaderRowIndex] = useState<number>(restoredDraft?.templateHeaderRowIndex || 1);
   const [savedRosters, setSavedRosters] = useState<SavedRoster[]>(loadSavedRosters);
-  const [voteConfig, setVoteConfig] = useState<VoteConfig>({
+  const [voteConfig, setVoteConfig] = useState<VoteConfig>(restoredDraft?.vote || {
     options: ['方案 A', '方案 B', '方案 C'],
     maxSelect: 1,
     anonymous: true,
@@ -181,19 +214,19 @@ export const AdminStudioPage: React.FC = () => {
     resultsPublished: false,
   });
   const [voteTally, setVoteTally] = useState<VoteTally | null>(null);
-  const [chainConfig, setChainConfig] = useState<ChainConfig>({
+  const [chainConfig, setChainConfig] = useState<ChainConfig>(restoredDraft?.chain || {
     exampleText: '例：张三 · 已确认参加',
     noteLabel: '补充说明（如去向/备注）',
     noteRequired: false,
-    showPublicList: true,
+    showPublicList: false,
   });
   const [chainEntries, setChainEntries] = useState<ChainEntry[]>([]);
   const [copiedChainText, setCopiedChainText] = useState(false);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
-  const [maxSubmissions, setMaxSubmissions] = useState<number>(0);
+  const [maxSubmissions, setMaxSubmissions] = useState<number>(restoredDraft?.maxSubmissions || 0);
   const [webhookUrl, setWebhookUrl] = useState<string>('');
   const [copiedGroupPost, setCopiedGroupPost] = useState(false);
-  const [scheduleConfig, setScheduleConfig] = useState<ScheduleConfig>({
+  const [scheduleConfig, setScheduleConfig] = useState<ScheduleConfig>(restoredDraft?.schedule || {
     slots: ['周三 19:00-21:00', '周四 19:00-21:00', '周五 14:30-16:30', '周六 10:00-12:00'],
   });
   const [scheduleItems, setScheduleItems] = useState<ScheduleResponse[]>([]);
@@ -223,6 +256,7 @@ export const AdminStudioPage: React.FC = () => {
   const [publishing, setPublishing] = useState(false);
 
   const [submissions, setSubmissions] = useState<(FormSubmission & { receiptCode?: string })[]>([]);
+  const [reviewFilter, setReviewFilter] = useState<'all'|'pending'|'approved'|'returned'|'invalid'>('all');
   const [summaryViewMode, setSummaryViewMode] = useState<'table' | 'gallery'>('table');
   const [previewImg, setPreviewImg] = useState<{ url: string; title: string } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -351,10 +385,74 @@ export const AdminStudioPage: React.FC = () => {
   const saveLLMConfig = (next: LLMConfig) => {
     setLlmConfig(next);
     try {
-      localStorage.setItem(LLM_STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(LLM_STORAGE_KEY, JSON.stringify({ ...next, apiKey: '' }));
     } catch {
       // ignore
     }
+  };
+
+  useEffect(() => {
+    if (activeTask || step === 3 || (!rawText && !sourceFileName && !notice.title.trim())) return;
+    if (!rawText && !sourceFileName && notice.title === '重要通知速览') return;
+    const draft: Draft = { mode: collectionMode, raw: rawText, parsedRaw: lastParsedRaw, notice, fields,
+      deadline: deadlineAt, step, savedAt: new Date().toISOString(), vote: voteConfig,
+      chain: chainConfig, schedule: scheduleConfig, sourceFileName, importedFiles, templateHeaderRowIndex,
+      imageNamingRule, maxSubmissions };
+    try {
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+      if (persistDraft) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+      else localStorage.removeItem(DRAFT_KEY);
+      setDraftStatus('草稿已保存' + (persistDraft ? ' · 本机保留' : ' · 本次会话'));
+    } catch { setDraftStatus('草稿保存失败，请勿刷新或关闭页面'); }
+  }, [activeTask, step, rawText, sourceFileName, collectionMode, lastParsedRaw, notice, fields, deadlineAt,
+      voteConfig, chainConfig, scheduleConfig, importedFiles, templateHeaderRowIndex, imageNamingRule, maxSubmissions, persistDraft]);
+
+  const saveTemplate = () => {
+    const name = prompt('为模板命名（仅保存在本机，不包含名单、口令、原文件或机器人地址）', notice.title);
+    if (!name?.trim()) return;
+    const draft: Draft = { mode: isOrdinaryForm(collectionMode)?'info':collectionMode, raw:rawText, parsedRaw:rawText, notice, fields,
+      deadline:'', step:2, savedAt:new Date().toISOString(), vote:voteConfig, chain:chainConfig, schedule:scheduleConfig,
+      sourceFileName:'', importedFiles:[], templateHeaderRowIndex:1, imageNamingRule, maxSubmissions };
+    const items=[{id:typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now()),name:name.trim(),draft},...templates.filter(t=>t.name!==name.trim())].slice(0,10);
+    try { localStorage.setItem(TEMPLATES_KEY,JSON.stringify(items)); setTemplates(items); setStatusNote('已保存本机常用任务模板。'); }
+    catch { setStatusNote('模板保存失败，请检查浏览器存储空间。'); }
+  };
+  const applyTemplate = (id:string) => {
+    const template = templates.find(t=>t.id===id);
+    if (!template || activeTask) return;
+    if (rawText && !confirm('使用模板将替换当前草稿；确定继续？')) return;
+    const d=template.draft;
+    modeDrafts.current={};setCollectionMode(d.mode);setRawText(d.raw);setLastParsedRaw(d.raw);
+    setNotice({...d.notice,deadline:'请设置新的截止时间'});setFields(d.fields);
+    setSourceFileName('');setImportedFiles([]);setTemplateXlsxBase64('');setTemplateHeaderRowIndex(1);
+    setDeadlineAt('');setRosterText('');setWebhookUrl('');setAdminPasscode('');setVoteConfig(d.vote);
+    setChainConfig(d.chain);setScheduleConfig(d.schedule);setMaxSubmissions(d.maxSubmissions);setImageNamingRule(d.imageNamingRule);
+    setStatusNote('模板已套用，请修改原文、截止时间和收集对象，再发布。');setStep(2);
+  };
+
+  const selectMode = (next: CollectionMode) => {
+    if (next === collectionMode) return;
+    if (activeTask) { setStatusNote('已发布任务不能更换类型；请新建任务，避免破坏已有答卷。'); return; }
+    modeDrafts.current[collectionMode] = { raw: rawText, parsedRaw: lastParsedRaw, notice, fields,
+      source: sourceFileName, imported: importedFiles, template: templateXlsxBase64, header: templateHeaderRowIndex };
+    const previous = modeDrafts.current[next];
+    setCollectionMode(next);
+    setUndoFields(null);
+    if (previous?.raw === rawText) {
+      setNotice(previous.notice); setFields(previous.fields); setLastParsedRaw(previous.parsedRaw);
+      setSourceFileName(previous.source); setImportedFiles(previous.imported);
+      setTemplateXlsxBase64(previous.template); setTemplateHeaderRowIndex(previous.header);
+      return;
+    }
+    const parsed = parseNoticeLocally(rawText);
+    const normal = { ...parsed, rawText, theme: notice.theme };
+    const defaults = { vote: '班级投票', chain: '群接龙统计', schedule: '班级活动时间协调', images: '班级图片收集', word: 'Word 表格填报', ack_only: '通知签收' } as Partial<Record<CollectionMode,string>>;
+    if (!rawText.trim() && defaults[next]) normal.title = defaults[next]!;
+    setNotice(normal);
+    setFields(isSpecialMode(next) ? [] : isOrdinaryForm(next) && rawText.trim() ? fieldsForText(normal) : buildFieldsForMode(next, normal));
+    setLastParsedRaw(rawText);
+    setSourceFileName(''); setImportedFiles([]); setTemplateXlsxBase64(''); setTemplateHeaderRowIndex(1);
+    setStatusNote('已切换任务类型；原文保留，不同类型的字段独立保存。');
   };
 
   // 统一处理拖入/粘贴/选择的文件（支持一次拖入多个文件：PDF + Word(.docx/.doc/.wps) + Excel + 图片，免保存直接用）
@@ -697,17 +795,17 @@ export const AdminStudioPage: React.FC = () => {
     setParsingAI(true);
     try {
       const parsed = await parseNoticeWithLLM(rawText, llmConfig);
-      if (!sourceFileName) {
+      if (!sourceFileName && isOrdinaryForm(collectionMode)) {
         const autoFields = extractFieldsFromNoticeText(rawText, parsed.allowedCategories);
         if (autoFields.length > 0) setFields(autoFields);
       }
       setNotice({
         ...parsed,
-        rawText: rawText.trim(),
+        rawText,
         attachment: sourceFileName || parsed.attachment,
         theme: notice.theme,
       });
-      setLastParsedRaw(rawText.trim());
+      setLastParsedRaw(rawText);
       setStep(2);
     } catch (err) {
       setStatusNote('AI 解析失败：' + (err instanceof Error ? err.message : String(err)));
@@ -718,40 +816,37 @@ export const AdminStudioPage: React.FC = () => {
 
   // 进入第 2 步（自动识别正文重点 + 采集字段）
   const handleGoStep2 = () => {
-    if (!rawText.trim() && !sourceFileName) {
-      alert('请先粘贴通知正文，或上传一份 Excel / Word 表格');
-      return;
+    if (!rawText.trim() && !sourceFileName && collectionMode === 'info') {
+      alert('请先粘贴通知正文，或上传 Excel / Word 表格'); return;
     }
-    if (rawText.trim() && rawText.trim() !== lastParsedRaw.trim()) {
-      const autoParsed = parseNoticeLocally(rawText);
-      if (!sourceFileName) {
-        const autoFields = extractFieldsFromNoticeText(rawText, autoParsed.allowedCategories);
-        if (autoFields.length > 0) {
-          setFields(autoFields);
-          const keyNames = autoFields.map((f) => f.label).slice(0, 6).join('、');
-          autoParsed.scopeSummary = `本次需填写：${keyNames}${autoFields.length > 6 ? ' 等' : ''}（共 ${autoFields.length} 项）。`;
-        }
-      }
-      setNotice({
-        ...autoParsed,
-        rawText: rawText.trim(),
-        attachment: sourceFileName || autoParsed.attachment,
-        theme: notice.theme,
-      });
-      setLastParsedRaw(rawText.trim());
+    if (rawText !== lastParsedRaw) {
+      const parsed = parseNoticeLocally(rawText);
+      if (!sourceFileName && isOrdinaryForm(collectionMode)) setFields(fieldsForText(parsed));
+      if (collectionMode === 'images') setFields(buildFieldsForMode('images', parsed));
+      setNotice({ ...parsed, rawText, attachment: sourceFileName || parsed.attachment, theme: notice.theme });
+      setLastParsedRaw(rawText);
     }
     setStep(2);
   };
 
   // 发布或更新任务
   const handlePublishOrUpdate = async () => {
+    if (!notice.title.trim()) { alert('请填写标题'); return; }
+    if (deadlineAt && (!Number.isFinite(deadlineMs(deadlineAt)) || deadlineMs(deadlineAt) <= Date.now())) {
+      alert('截止时间必须有效且晚于当前北京时间，请重新设置，或清空自动锁单时间。'); return;
+    }
+    if (!deadlineAt && suggestDeadline(rawText, notice.deadline) && !confirm('原文有明确截止时间，但未设置自动锁单。确认本次不自动锁单吗？')) return;
+    if (!isSpecialMode(collectionMode)) {
+      const error = validateFieldSetup(fields);
+      if (error) { alert(error); return; }
+    }
     if (adminPasscode.trim().length < 6) {
       alert('请设置至少 6 位管理口令（仅用于你自己查看汇总与修改通知）');
       return;
     }
     setPublishing(true);
     try {
-      const lockedNotice: NoticeData = { ...notice, rawText: rawText.trim() || notice.rawText };
+      const lockedNotice: NoticeData = { ...notice, rawText, deadline: deadlineAt ? deadlineLabel(deadlineAt) : notice.deadline };
       const parsedRoster = rosterText
         .split(/[\r\n,，、;；]+/)
         .map((s) => s.trim())
@@ -759,16 +854,19 @@ export const AdminStudioPage: React.FC = () => {
 
       if (collectionMode === 'vote') {
         const cleanOpts = voteConfig.options.map((s) => s.trim()).filter(Boolean);
-        if (cleanOpts.length < 2) {
-          alert('投票请至少设置 2 个候选项');
+        if (cleanOpts.length < 2 || new Set(cleanOpts).size !== cleanOpts.length || voteConfig.maxSelect > cleanOpts.length) {
+          alert('投票请设置至少 2 个不重复候选项，最大选择数不能超过候选项数');
           setPublishing(false);
           return;
         }
       }
+      if (collectionMode === 'vote' && voteConfig.requireRoster && (!voteConfig.trackVoters || parsedRoster.length === 0)) {
+        alert('限制名单投票时，请开启选民核验并填写名单。'); setPublishing(false); return;
+      }
       if (collectionMode === 'schedule') {
         const cleanSlots = scheduleConfig.slots.map((s) => s.trim()).filter(Boolean);
-        if (cleanSlots.length < 2) {
-          alert('群约时间请至少设置 2 个候选时段');
+        if (cleanSlots.length < 2 || new Set(cleanSlots).size !== cleanSlots.length) {
+          alert('群约时间请至少设置 2 个不重复候选时段');
           setPublishing(false);
           return;
         }
@@ -793,8 +891,8 @@ export const AdminStudioPage: React.FC = () => {
           imageNamingRule,
           roster: parsedRoster,
           deadlineAt,
-          maxSubmissions: maxSubmissions > 0 ? maxSubmissions : undefined,
-          webhookUrl: webhookUrl.trim() || undefined,
+          maxSubmissions: maxSubmissions || 0,
+          webhookUrl: webhookUrl.trim(),
           templateXlsxBase64,
           templateHeaderRowIndex,
           voteConfig: cleanVoteConfig,
@@ -805,7 +903,7 @@ export const AdminStudioPage: React.FC = () => {
         saveActiveSession(updated.id, adminPasscode.trim());
         setStatusNote('修改已保存，同学端链接内容已实时同步');
       } else {
-        const { task } = await publishTask({
+        const { task, mode } = await publishTask({
           notice: lockedNotice,
           collectionMode,
           sourceFileName,
@@ -837,7 +935,8 @@ export const AdminStudioPage: React.FC = () => {
             : null
         );
         setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
-        setStatusNote('发布成功！直接复制链接或二维码发到群里即可');
+        setStatusNote(mode === 'server' ? '发布成功！直接复制链接或二维码发到群里即可' : '仅在本机保存，其他设备无法访问；请勿把此链接发到群里。');
+        clearDraft();
       }
       await refreshTaskList();
       setStep(3);
@@ -1000,6 +1099,12 @@ export const AdminStudioPage: React.FC = () => {
   };
 
   const handleStartNewTask = () => {
+    if (!activeTask && rawText && !confirm('确认新建？当前未发布草稿将被清空。')) return;
+    clearDraft(); modeDrafts.current = {}; setUndoFields(null); setDraftStatus('');
+    setAdminPasscode(''); setTemplateHeaderRowIndex(1);
+    setVoteConfig({ options: ['方案 A','方案 B','方案 C'], maxSelect: 1, anonymous: true, trackVoters: true, requireRoster: true, hideLiveResults: true, resultsPublished: false });
+    setChainConfig({ exampleText: '例：张三 · 已确认参加', noteLabel: '补充说明（如去向/备注）', noteRequired: false, showPublicList: false });
+    setScheduleConfig({ slots: ['周三 19:00-21:00','周四 19:00-21:00'] });
     clearActiveSession();
     setActiveTask(null);
     setSubmissions([]);
@@ -1056,25 +1161,33 @@ export const AdminStudioPage: React.FC = () => {
   });
 
   // 实时花名册比对计算（支持「姓名 学号后4位」行格式，自动提取姓名比对）
-  const liveRoster = rosterText
-    .split(/[\r\n,，、;；]+/)
-    .map((s) => s.trim().split(/\s+/)[0])
-    .filter(Boolean);
-  const subPool =
-    activeTask?.collectionMode === 'vote'
-      ? (voteTally?.votedNames || []).join(' ').toLowerCase()
-      : activeTask?.collectionMode === 'chain'
-      ? chainEntries.map((e) => e.name).join(' ').toLowerCase()
-      : activeTask?.collectionMode === 'schedule'
-      ? scheduleItems.map((e) => e.name).join(' ').toLowerCase()
-      : submissions
-          .map((s) => Object.values(s.values).join(' '))
-          .join(' ')
-          .toLowerCase();
-  const liveSubmitted = liveRoster.filter((n) => subPool.includes(n.toLowerCase()));
-  const liveMissing = liveRoster.filter((n) => !subPool.includes(n.toLowerCase()));
+  const rosterLines = rosterText.split(/[\r\n,，、;；]+/).filter(s => s.trim());
+  const nameField = fields.find(f => /姓名|名字/.test(f.label));
+  const submittedNames = activeTask?.collectionMode === 'vote' ? voteTally?.votedNames || []
+    : activeTask?.collectionMode === 'chain' ? chainEntries.map(e => e.name)
+    : activeTask?.collectionMode === 'schedule' ? scheduleItems.map(e => e.name)
+    : nameField ? submissions.map(s => s.values[nameField.id] || '') : [];
+  const { submitted: liveSubmitted, missing: liveMissing } = rosterProgress(rosterLines, submittedNames);
+  const liveRoster = [...liveSubmitted, ...liveMissing];
   const livePct =
     liveRoster.length > 0 ? Math.round((liveSubmitted.length / liveRoster.length) * 100) : 0;
+
+  const isInvalidRow = (sub: FormSubmission) => fields.some(f => isVisible(f,fields,sub.values) && fieldError(f,sub.values[f.id] || '',sub.images[f.id]?.length || 0));
+  const reviewCounts = {pending:submissions.filter(s=>!s.reviewStatus||s.reviewStatus==='pending').length, approved:submissions.filter(s=>s.reviewStatus==='approved').length, returned:submissions.filter(s=>s.reviewStatus==='returned').length, invalid:submissions.filter(isInvalidRow).length};
+  const filteredSubs = submissions.filter(s => reviewFilter === 'all' || (reviewFilter === 'invalid' ? isInvalidRow(s) : (s.reviewStatus || 'pending') === reviewFilter));
+  const reviewSubmission = async (sub: FormSubmission, status: 'pending'|'approved'|'returned') => {
+    if (!activeTask) return;
+    let note = '';
+    if (status === 'returned') {
+      const answer = prompt('填写退回原因（可在发起人后台复制补交通知）', sub.reviewNote||'');
+      if (!answer?.trim()) return;
+      note=answer.trim().slice(0,500);
+    }
+    try {
+      await updateAdminSubmission(activeTask.id,sub.id,{},adminPasscode.trim(),{reviewStatus:status,reviewNote:note});
+      setSubmissions(prev=>prev.map(row=>row.id===sub.id?{...row,reviewStatus:status,reviewNote:note}:row));
+    } catch (err) { alert(err instanceof Error?err.message:'审核操作失败'); }
+  };
 
   return (
     <div className="min-h-screen bg-[#F7F8FA] text-slate-900 flex flex-col">
@@ -1162,6 +1275,11 @@ export const AdminStudioPage: React.FC = () => {
           </div>
         )}
 
+        {step < 3 && !activeTask && <div className="max-w-3xl mx-auto mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <span role="status">{draftStatus || '开始填写后自动保存会话草稿'}</span>
+          <label className="flex items-center gap-1"><input type="checkbox" checked={persistDraft} onChange={e => setPersistDraft(e.target.checked)} />关闭后保留草稿（公共电脑请勿勾选）</label>
+          {restoredDraft && <span className="w-full text-amber-700">恢复内容仅含文字及字段配置，名单、凭证、文件原件需重新导入。</span>}
+        </div>}
         {/* ==================== STEP 1：创建通知 ==================== */}
         {step === 1 && (
           <div key="step-1" className="apple-step-enter max-w-3xl mx-auto space-y-6">
@@ -1230,68 +1348,35 @@ export const AdminStudioPage: React.FC = () => {
 
               <div>
                 <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                  你想发起什么？
+                  校园通知与任务收集工作台
                 </h1>
                 <p className="text-xs text-slate-500 mt-1">
-                  选好功能，或直接从微信 / 电脑把 PDF、Word (.docx/.doc)、Excel、图片拖进页面（支持一次拖多个文件或 Ctrl+V 粘贴）。
+                  从通知到回收：选择任务类型 → 粘贴原文或导入资料 → 核对与预览 → 群内分发、实时汇总。
                 </p>
               </div>
 
-              {/* 6 大场景极简选择器 */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+              {templates.length>0 && !activeTask && <div className="flex flex-wrap items-center gap-2 text-xs"><strong>常用模板</strong><select aria-label="应用常用模板" value="" onChange={e=>applyTemplate(e.target.value)} className="border border-slate-200 rounded-lg p-2"><option value="">选择已保存模板</option>{templates.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></div>}
+              {/* 任务场景 */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
                 {[
                   { id: 'info' as CollectionMode, label: '发通知/填表', icon: FileSpreadsheet },
                   { id: 'chain' as CollectionMode, label: '群接龙', icon: ListOrdered },
                   { id: 'vote' as CollectionMode, label: '发起投票', icon: Vote },
                   { id: 'schedule' as CollectionMode, label: '群约时间', icon: Calendar },
                   { id: 'images' as CollectionMode, label: '收图片/照片', icon: ImageIcon },
-                  { id: 'word' as CollectionMode, label: 'Word 文档', icon: FileText },
+                  { id: 'word' as CollectionMode, label: 'Word 表格填报', icon: FileText },
+                  { id: 'ack_only' as CollectionMode, label: '通知签收', icon: PenTool },
                 ].map((m) => {
                   const Icon = m.icon;
                   const active =
                     collectionMode === m.id ||
-                    (m.id === 'info' && (collectionMode === 'excel' || collectionMode === 'ack_only'));
+                    (m.id === 'info' && collectionMode === 'excel');
                   return (
                     <button
                       key={m.id}
                       type="button"
-                      onClick={() => {
-                        setCollectionMode(m.id);
-                        if (m.id === 'images') {
-                          setSourceFileName('');
-                          setFields(buildFieldsForMode('images', notice));
-                        } else if (m.id === 'vote') {
-                          setSourceFileName('');
-                          if (!notice.title || notice.title === '重要通知速览') {
-                            setNotice((prev) => ({
-                              ...prev,
-                              title: '班级投票',
-                              subtitle: '可在下一步自由设置匿名/实名、是否查谁没投',
-                              scopeSummary: '请在截止时间前完成投票。',
-                            }));
-                          }
-                        } else if (m.id === 'chain') {
-                          setSourceFileName('');
-                          if (!notice.title || notice.title === '重要通知速览') {
-                            setNotice((prev) => ({
-                              ...prev,
-                              title: '群接龙统计',
-                              subtitle: '免手改格式 · 自动编号 · 实时查谁没接',
-                              scopeSummary: '请按要求填写姓名并参与接龙。',
-                            }));
-                          }
-                        } else if (m.id === 'schedule') {
-                          setSourceFileName('');
-                          if (!notice.title || notice.title === '重要通知速览') {
-                            setNotice((prev) => ({
-                              ...prev,
-                              title: '班级活动 / 班会时间协调',
-                              subtitle: '勾选你有空的时段 · 系统自动算出最多人有空的黄金时间',
-                              scopeSummary: '请勾选你方便参加的所有时段（可多选）。',
-                            }));
-                          }
-                        }
-                      }}
+                      onClick={() => { if (!active) selectMode(m.id); }}
+                      aria-pressed={active}
                       className={`apple-tap py-3 px-2.5 rounded-2xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 cursor-pointer ${
                         active
                           ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
@@ -1314,10 +1399,15 @@ export const AdminStudioPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        setRawText(PRESET_NOTICES[0].rawText);
-                        setNotice(PRESET_NOTICES[0]);
-                        setLastParsedRaw(PRESET_NOTICES[0].rawText);
-                        setFields(buildFieldsForMode('excel', PRESET_NOTICES[0]));
+                        if (rawText && !confirm('用示例替换当前未发布草稿的原文？')) return;
+                        const example = { ...PRESET_NOTICES[0], deadline: PRESET_NOTICES[0].deadline.replace(/（明天）/g, '') };
+                        setRawText(example.rawText); setNotice(example); setLastParsedRaw(example.rawText);
+                        modeDrafts.current = {};
+                        setFields(isSpecialMode(collectionMode) ? [] : isOrdinaryForm(collectionMode)
+                          ? fieldsForText(example) : buildFieldsForMode(collectionMode, example));
+                        setSourceFileName(''); setImportedFiles([]); setTemplateXlsxBase64('');
+                        setDeadlineAt('');
+
                       }}
                       className="text-slate-600 hover:text-slate-900 underline cursor-pointer"
                     >
@@ -1374,49 +1464,6 @@ export const AdminStudioPage: React.FC = () => {
                     className="hidden"
                   />
                 </label>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCollectionMode('images');
-                    setSourceFileName('');
-                    setFields(buildFieldsForMode('images', notice));
-                    setStatusNote('已切换为「收集图片/照片」模式');
-                  }}
-                  className={`apple-tap px-4 py-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer ${
-                    collectionMode === 'images'
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-200 hover:border-slate-400 bg-white text-slate-700'
-                  }`}
-                >
-                  <ImageIcon className="w-4 h-4" />
-                  专项收图片
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCollectionMode('vote');
-                    setSourceFileName('');
-                    if (!notice.title || notice.title === '重要通知速览') {
-                      setNotice((prev) => ({
-                        ...prev,
-                        title: '班级匿名投票',
-                        subtitle: '实名核验投票资格 · 选票内容绝对匿名',
-                        scopeSummary: '每人限投 1 票，系统物理隔离选民名单与选票箱，无人可查看你的具体选择。',
-                      }));
-                    }
-                    setStatusNote('已切换为「匿名投票」模式：支持导入选民名单、一人一票、投票内容绝对匿名');
-                  }}
-                  className={`apple-tap px-4 py-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer ${
-                    collectionMode === 'vote'
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-200 hover:border-slate-400 bg-white text-slate-700'
-                  }`}
-                >
-                  <Vote className="w-4 h-4" />
-                  发起匿名投票
-                </button>
 
                 {(importedFiles.length > 0 ? importedFiles : sourceFileName ? [sourceFileName] : []).map(
                   (fname) => (
@@ -1500,7 +1547,7 @@ export const AdminStudioPage: React.FC = () => {
                       type="password"
                       value={llmConfig.apiKey}
                       onChange={(e) => saveLLMConfig({ ...llmConfig, apiKey: e.target.value })}
-                      placeholder="API Key（不填也能用）"
+                      placeholder="API Key（仅本次使用）"
                       className="px-3 py-2 rounded-xl border border-slate-200 bg-white"
                     />
                   </div>
@@ -1543,7 +1590,7 @@ export const AdminStudioPage: React.FC = () => {
                       <label className="block text-[11px] font-medium text-slate-500 mb-1">截止时间</label>
                       <input
                         value={notice.deadline}
-                        onChange={(e) => setNotice({ ...notice, deadline: e.target.value })}
+                        onChange={(e) => { setNotice({ ...notice, deadline: e.target.value }); setDeadlineAt(''); }}
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white font-semibold text-rose-600 focus:outline-none focus:border-slate-400"
                       />
                     </div>
@@ -1569,6 +1616,14 @@ export const AdminStudioPage: React.FC = () => {
                   </div>
                 </div>
 
+                <div className="rounded-xl bg-slate-50 p-3 space-y-2 text-xs">
+                  <label className="block font-semibold">自动锁单 · 北京时间</label>
+                  <input aria-label="自动锁单时间" type="datetime-local" value={deadlineAt} onChange={e => { setDeadlineAt(e.target.value); if (e.target.value) setNotice(n => ({...n, deadline: deadlineLabel(e.target.value)})); }} className="w-full border border-slate-200 rounded-lg p-2 bg-white" />
+                  {!deadlineAt && suggestDeadline(rawText, notice.deadline) && <button type="button" className="text-blue-700 underline" onClick={() => { const value = suggestDeadline(rawText, notice.deadline); setDeadlineAt(value); setNotice(n => ({...n, deadline: deadlineLabel(value)})); }}>采用原文建议：{deadlineLabel(suggestDeadline(rawText, notice.deadline))}</button>}
+                  {deadlineAt && deadlineMs(deadlineAt) <= Date.now() && <p role="alert" className="text-rose-700">此时间已过期，发布前请修正。</p>}
+                  <p className="text-slate-500">未设置即不自动锁单；相对日期和年份不明时需人工确认。</p>
+                </div>
+                <details className="text-xs text-slate-500 border border-slate-200 rounded-xl p-3"><summary>查看通知原文 · 用于核对自动识别</summary><pre className="mt-2 whitespace-pre-wrap break-words font-sans">{rawText}</pre></details>
                 {/* 可折叠：资格自查与避坑提醒 */}
                 <div className="pt-4 border-t border-slate-100">
                   <button
@@ -1836,7 +1891,7 @@ export const AdminStudioPage: React.FC = () => {
                             }
                           />
                           <span>
-                            <b>需要查看「谁投了 / 谁没投」</b>（投票前填姓名或学号签到，后台实时催投；匿名模式下签到与选票物理分离）
+                            <b>需要查看「谁投了 / 谁没投」</b>（投票前填姓名或学号签到，后台实时催投；匿名模式下签到与选票分库存储）
                           </span>
                         </label>
 
@@ -2142,6 +2197,7 @@ export const AdminStudioPage: React.FC = () => {
                   </div>
 
                   <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                    {undoFields && <button type="button" className="text-xs text-blue-700 underline" onClick={() => { setFields(undoFields); setUndoFields(null); }}>撤销上次删除或排序</button>}
                     {fields.map((f, idx) => (
                       <div
                         key={f.id}
@@ -2149,6 +2205,9 @@ export const AdminStudioPage: React.FC = () => {
                       >
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-slate-400 font-mono w-5">{idx + 1}</span>
+                          <button type="button" aria-label={'上移'+f.label} disabled={idx===0} onClick={() => { setUndoFields(fields); setFields(prev => { const next=[...prev]; [next[idx-1],next[idx]]=[next[idx],next[idx-1]]; return next; }); }} className="disabled:opacity-30">↑</button>
+                          <button type="button" aria-label={'下移'+f.label} disabled={idx===fields.length-1} onClick={() => { setUndoFields(fields); setFields(prev => { const next=[...prev]; [next[idx],next[idx+1]]=[next[idx+1],next[idx]]; return next; }); }} className="disabled:opacity-30">↓</button>
+
                           <input
                             value={f.label}
                             onChange={(e) =>
@@ -2168,7 +2227,7 @@ export const AdminStudioPage: React.FC = () => {
                                         ...x,
                                         type: e.target.value as FormFieldType,
                                         options:
-                                          e.target.value === 'select' && (!x.options || x.options.length === 0)
+                                          (['select','multi_select'].includes(e.target.value)) && (!x.options || x.options.length === 0)
                                             ? ['选项1', '选项2']
                                             : x.options,
                                       }
@@ -2179,6 +2238,9 @@ export const AdminStudioPage: React.FC = () => {
                             className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700"
                           >
                             <option value="text">文本</option>
+                            <option value="textarea">多行文本</option>
+                            <option value="number">数字</option>
+                            <option value="multi_select">多选</option>
                             <option value="select">下拉单选</option>
                             <option value="semicolon_list">多人分号 ;</option>
                             <option value="phone">手机号</option>
@@ -2203,14 +2265,15 @@ export const AdminStudioPage: React.FC = () => {
                           </label>
                           <button
                             type="button"
-                            onClick={() => setFields((prev) => prev.filter((x) => x.id !== f.id))}
+                            onClick={() => { setUndoFields(fields); setFields(prev => prev.filter(x => x.id !== f.id).map(x => x.showWhen?.fieldId === f.id ? {...x, showWhen: undefined} : x)); }}
                             className="text-slate-400 hover:text-rose-600 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
 
-                        {f.type === 'select' && (
+                        {f.source && <p className={f.source === 'suggested' ? 'text-amber-700 text-[11px]' : 'text-emerald-700 text-[11px]'}>{f.source === 'suggested' ? '自动建议 · 请核对，不默认必填' : '原文明确列出'}{f.evidence ? '：'+f.evidence : ''}</p>}
+                        {(f.type === 'select' || f.type === 'multi_select') && (
                           <div className="pl-7 flex items-center gap-2">
                             <span className="text-[11px] text-slate-500 shrink-0">选项：</span>
                             <input
@@ -2365,12 +2428,12 @@ export const AdminStudioPage: React.FC = () => {
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                              到期自动锁单时间
+                              到期自动锁单时间（同左侧）
                             </label>
                             <input
                               type="datetime-local"
                               value={deadlineAt}
-                              onChange={(e) => setDeadlineAt(e.target.value)}
+                              onChange={(e) => { setDeadlineAt(e.target.value); if (e.target.value) setNotice(n => ({...n, deadline: deadlineLabel(e.target.value)})); }}
                               className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-white"
                             />
                           </div>
@@ -2428,13 +2491,16 @@ export const AdminStudioPage: React.FC = () => {
                   <div className="flex items-center gap-2 flex-1 min-w-[200px]">
                     <Lock className="w-4 h-4 text-slate-400 shrink-0" />
                     <input
-                      type="text"
+                      type="password"
+                      autoComplete="new-password"
                       value={adminPasscode}
                       onChange={(e) => setAdminPasscode(e.target.value)}
                       placeholder="设置 6 位以上管理口令（仅你用来看汇总）"
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white text-sm font-mono focus:outline-none focus:border-slate-400"
                     />
                   </div>
+                  {!activeTask && <button type="button" onClick={saveTemplate} className="rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-semibold">另存为模板</button>}
+                  <button type="button" onClick={() => setPreviewOpen(true)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold inline-flex items-center gap-2"><Eye className="w-4 h-4" /> 同学端预览</button>
                   <button
                     type="button"
                     onClick={handlePublishOrUpdate}
@@ -2450,6 +2516,12 @@ export const AdminStudioPage: React.FC = () => {
           </div>
         )}
 
+        {previewOpen && <div role="dialog" aria-modal="true" aria-label="同学端手机预览" className="fixed inset-0 z-50 bg-slate-900/50 overflow-auto flex justify-center p-3 sm:p-6">
+          <div className="bg-white rounded-3xl w-full max-w-[600px] h-fit overflow-hidden">
+            <header className="sticky top-0 bg-white px-4 py-3 flex justify-between items-center border-b border-slate-200 z-10"><strong>手机预览 · 不会发布或保存答卷</strong><button className="p-2" aria-label="关闭预览" onClick={() => setPreviewOpen(false)}><X /></button></header>
+            <StudentTaskPage taskId="preview" previewTask={{id:'preview', createdAt:'', updatedAt:'', notice, fields, collectionMode, sourceFileName, imageNamingRule, deadlineAt, maxSubmissions, voteConfig, chainConfig, scheduleConfig}} />
+          </div>
+        </div>}
         {/* ==================== STEP 3：分发与实时汇总 ==================== */}
         {step === 3 && activeTask && (
           <div key="step-3" className="apple-step-enter space-y-6">
@@ -2571,6 +2643,7 @@ export const AdminStudioPage: React.FC = () => {
               </div>
             </div>
 
+            {activeTask.versionHistory?.length ? <details className="bg-white border border-slate-200 rounded-2xl p-4 text-xs"><summary className="font-semibold cursor-pointer">历史版本（最近 {activeTask.versionHistory.length} 次修改）</summary><div className="mt-2 space-y-2">{activeTask.versionHistory.map((v,i)=><div key={i} className="p-2 bg-slate-50 rounded-lg"><strong>{v.title}</strong><div>{v.updatedAt} · {v.deadline}</div><div className="text-slate-500">{v.fieldLabels.join('、')}</div></div>)}</div></details> : null}
             {/* 实时全班未交监控卡 */}
             <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-[0_2px_12px_rgba(0,0,0,0.02)] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -3101,6 +3174,9 @@ export const AdminStudioPage: React.FC = () => {
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" aria-label="审核看板">
+                {([['all','全部',submissions.length],['pending','待审核',reviewCounts.pending],['approved','已通过',reviewCounts.approved],['returned','待补填',reviewCounts.returned],['invalid','格式异常',reviewCounts.invalid]] as const).map(([key,title,num])=><button key={key} type="button" onClick={()=>{setReviewFilter(key);setSummaryViewMode('table');}} className={'p-3 rounded-xl border text-left '+(reviewFilter===key?'border-slate-900 bg-slate-900 text-white':'border-slate-200 bg-slate-50 text-slate-700')}><span className="block text-xs">{title}</span><strong className="text-xl">{num}</strong></button>)}
+              </div>
               {submissions.length === 0 ? (
                 <div className="py-14 text-center text-xs text-slate-400">
                   暂无提交，同学填报后将自动实时显示在这里
@@ -3121,12 +3197,12 @@ export const AdminStudioPage: React.FC = () => {
                         {galleryItems.length > 0 && (
                           <th className="py-3 px-3 font-medium whitespace-nowrap">图片/文件</th>
                         )}
-                        <th className="py-3 px-3 font-medium whitespace-nowrap">提交时间</th>
+                        <th className="py-3 px-3 font-medium whitespace-nowrap">审核</th><th className="py-3 px-3 font-medium whitespace-nowrap">提交时间</th>
                         <th className="py-3 px-3 font-medium" />
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {submissions.map((sub, idx) => {
+                      {filteredSubs.map((sub, idx) => {
                         const allImgs = Object.values(sub.images).flat();
                         return (
                           <tr key={sub.id} className="hover:bg-slate-50/60">
@@ -3232,7 +3308,10 @@ export const AdminStudioPage: React.FC = () => {
                                 )}
                               </td>
                             )}
-                            <td className="py-3 px-3 text-slate-400 whitespace-nowrap">
+                            <td className="py-2.5 px-3 whitespace-nowrap"><select aria-label="审核状态" value={sub.reviewStatus||'pending'} onChange={e=>reviewSubmission(sub,e.target.value as 'pending'|'approved'|'returned')} className="border border-slate-200 rounded-lg p-1 text-xs"><option value="pending">待审核</option><option value="approved">已通过</option><option value="returned">待补填</option></select>
+                                {sub.reviewNote && <div className="text-[11px] text-amber-700 max-w-[200px] whitespace-normal">{sub.reviewNote}<button type="button" className="ml-1 underline" onClick={async()=>{try{await navigator.clipboard.writeText('请补填《'+activeTask.notice.title+'》：'+sub.reviewNote+'\n'+studentUrl);setStatusNote('补填提醒已复制，可自行发给该同学。');}catch{setStatusNote('无法读取剪贴板，请手动复制补填原因。');}}}>复制补填提醒</button></div>}
+                              </td>
+                              <td className="py-3 px-3 text-slate-400 whitespace-nowrap">
                               {sub.submittedAt}
                             </td>
                             <td className="py-3 px-3 text-right">
@@ -3502,7 +3581,7 @@ export const AdminStudioPage: React.FC = () => {
                               text,
                               autoParsed.allowedCategories
                             );
-                            if (autoFields.length > 0) setFields(autoFields);
+                            if (isOrdinaryForm(collectionMode) && autoFields.length > 0) setFields(autoFields);
                             setNotice({ ...autoParsed, rawText: text, theme: notice.theme });
                             setLastParsedRaw(text);
                             setStatusNote(
@@ -3533,7 +3612,7 @@ export const AdminStudioPage: React.FC = () => {
                       onClick={() => {
                         const file = pendingImageFile;
                         setPendingImageFile(null);
-                        setCollectionMode('images');
+                        selectMode('images');
                         setSourceFileName(file.name || '微信图片');
                         setFields(buildFieldsForMode('images', notice));
                         setStatusNote(

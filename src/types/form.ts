@@ -1,6 +1,9 @@
 export type FormFieldType =
   | 'text'
   | 'select'
+  | 'multi_select'
+  | 'number'
+  | 'textarea'
   | 'semicolon_list'
   | 'phone'
   | 'date'
@@ -24,6 +27,9 @@ export interface FormField {
   defaultValue?: string;
   options?: string[];
   helperText?: string;
+  /** 仅在编辑页展示，区分原文与自动推测。 */
+  source?: 'explicit' | 'suggested';
+  evidence?: string;
   /** 条件显隐逻辑（借鉴 OpnForm） */
   showWhen?: FieldCondition;
 }
@@ -38,6 +44,8 @@ export interface FormSubmission {
   noticeId: string;
   submittedAt: string;
   values: Record<string, string>;
+  reviewStatus?: 'pending' | 'approved' | 'returned';
+  reviewNote?: string;
   /** 存放图片、签名或通用附件（PDF/Word/ZIP）的 DataURL */
   images: Record<string, UploadedImageItem[]>;
 }

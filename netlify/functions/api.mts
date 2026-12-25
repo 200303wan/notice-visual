@@ -1,6 +1,7 @@
 import { getStore } from '@netlify/blobs';
 import type { Config, Context } from '@netlify/functions';
 import crypto from 'node:crypto';
+import { safeWebhook, validateTask, cleanSubmission } from '../../server/task-guards.mjs';
 
 /**
  * 通知秒懂工坊 · 公网云端后端（Netlify Function + Netlify Blobs）
@@ -19,10 +20,26 @@ const votersStore = () => getStore({ name: 'nv-voters', consistency: 'strong' })
 const ballotsStore = () => getStore({ name: 'nv-ballots', consistency: 'strong' });
 const chainsStore = () => getStore({ name: 'nv-chains', consistency: 'strong' });
 const schedulesStore = () => getStore({ name: 'nv-schedules', consistency: 'strong' });
+// A per-task compare-and-swap lease serializes quota and duplicate checks.
+// The lease exceeds the function timeout. Failed acquisitions return a retryable response;
+// conditional release cannot clear a lease held by another request.
+const formLocksStore = () => getStore({name:'nv-form-write-locks', consistency:'strong'});
+async function acquireFormLock(taskId: string) {
+  const store = formLocksStore();
+  const key = taskId;
+  const previous = await store.getWithMetadata(key, {type:'json'});
+  if (previous?.data?.until > Date.now()) return null;
+  const next = {until: Date.now() + 120000, owner: crypto.randomUUID()};
+  const result = await store.setJSON(key, next, previous ? {onlyIfMatch:previous.etag} : {onlyIfNew:true});
+  if (!result.modified || !result.etag) return null;
+  const etag = result.etag;
+  return async () => { await store.setJSON(key, {until:0}, {onlyIfMatch:etag}).catch(()=>{}); };
+}
+
 
 /** 非阻塞推送 Webhook 提醒（兼容企业微信 / 钉钉 / 飞书机器人，借鉴 NocoDB） */
 async function fireWebhook(webhookUrl: string | undefined, content: string) {
-  if (!webhookUrl || !/^https?:\/\//i.test(webhookUrl.trim())) return;
+  if (!webhookUrl || !safeWebhook(webhookUrl)) return;
   const url = webhookUrl.trim();
   const isFeishu = /feishu|larksuite/i.test(url);
   const payload = isFeishu
@@ -30,7 +47,7 @@ async function fireWebhook(webhookUrl: string | undefined, content: string) {
     : { msgtype: 'text', text: { content } };
   try {
     await fetch(url, {
-      method: 'POST',
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
@@ -66,7 +83,7 @@ function stripSecret(task: Task) {
 }
 
 function stripForStudent(task: Task) {
-  const { adminPasscodeHash, roster, templateXlsxBase64, webhookUrl, ...pub } = task;
+  const { adminPasscodeHash, roster, templateXlsxBase64, webhookUrl, versionHistory, ...pub } = task;
   // 告知同学端是否启用了“姓名+校验码”防冒名（不泄露花名册内容）
   const hasVerifyCodes =
     Array.isArray(roster) && roster.some((line) => String(line).trim().split(/[\s,，\t]+/).length >= 2);
@@ -163,6 +180,8 @@ export default async (req: Request, context: Context) => {
       if (!notice || !adminPasscode || String(adminPasscode).trim().length < 6) {
         return json({ ok: false, error: '请填写通知内容，并设置至少 6 位管理口令' }, 400);
       }
+      const invalid = validateTask(body);
+      if (invalid) return json({ok:false,error:invalid},400);
       const id = `t_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
       const task: Task = {
         id,
@@ -217,6 +236,9 @@ export default async (req: Request, context: Context) => {
         chainConfig: body.chainConfig !== undefined ? body.chainConfig : task.chainConfig,
         scheduleConfig: body.scheduleConfig !== undefined ? body.scheduleConfig : task.scheduleConfig,
       };
+      const invalid = validateTask(updated, {existing:task, checkDate:body.deadlineAt !== undefined && body.deadlineAt !== task.deadlineAt});
+      if (invalid) return json({ok:false,error:invalid},400);
+      updated.versionHistory = [{updatedAt:task.updatedAt,title:task.notice?.title||'',deadline:task.notice?.deadline||'',fieldLabels:(task.fields||[]).map((f:any)=>f.label)}, ...(task.versionHistory||[])].slice(0,10);
       await tasksStore().setJSON(id, updated);
       return json({ ok: true, task: stripSecret(updated) });
     }
@@ -265,9 +287,11 @@ export default async (req: Request, context: Context) => {
       const existing = (await subsStore().get(`${id}/${subId}`, { type: 'json' })) as Task | null;
       if (!existing) return json({ ok: false, error: '记录不存在' }, 404);
       const body = await req.json();
+      if (body.reviewStatus !== undefined && !['pending','approved','returned'].includes(body.reviewStatus)) return json({ok:false,error:'审核状态无效'},400);
       const updatedSub = {
         ...existing,
         values: { ...(existing.values || {}), ...(body.values || {}) },
+        ...(body.reviewStatus !== undefined ? {reviewStatus:body.reviewStatus,reviewNote:String(body.reviewNote||'').slice(0,500)} : {}),
       };
       await subsStore().setJSON(`${id}/${subId}`, updatedSub);
       return json({ ok: true, item: updatedSub });
@@ -322,13 +346,18 @@ export default async (req: Request, context: Context) => {
       }
 
       const raw = await req.text();
-      if (raw.length > MAX_BODY_BYTES) {
+      if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) {
         return json({ ok: false, error: '图片总体积过大，请减少图片数量后重试' }, 413);
       }
       const body = JSON.parse(raw || '{}');
       if (!body.submission) return json({ ok: false, error: '缺少提交数据' }, 400);
 
-      const key = getSubmitterKey(task, body.submission.values);
+      const checked = cleanSubmission(task, body.submission);
+      if (checked.error) return json({ok:false,error:checked.error},400);
+      const key = getSubmitterKey(task, checked.values);
+      const release = await acquireFormLock(taskId);
+      if (!release) return json({ok:false,error:'提交正在处理中，请稍等几秒后重试。'},429);
+      try {
       const allSubs = await listSubmissions(taskId);
       const existing = key ? allSubs.find((s) => getSubmitterKey(task, s.values) === key) : null;
 
@@ -340,32 +369,34 @@ export default async (req: Request, context: Context) => {
         );
       }
 
-      if (existing && !body.overwrite) {
+      if (existing && (!body.overwrite || !body.receiptCode || String(body.receiptCode).trim().toUpperCase() !== String(existing.receiptCode || '').toUpperCase())) {
         return json(
           {
             ok: false,
             duplicate: true,
             existingSubmittedAt: existing.submittedAt,
-            error: `检测到你已于 ${existing.submittedAt} 提交过，是否覆盖更新为最新内容？`,
+            error: '已有记录。请输入原回执号核验；遗失请联系发起人。',
           },
           409
         );
       }
 
-      const receiptCode = `R${Date.now().toString().slice(-6)}${crypto.randomBytes(1).toString('hex').toUpperCase()}`;
-      const subId = existing ? existing.id : `sub_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`;
+      const receiptCode = 'R' + crypto.randomBytes(12).toString('hex').toUpperCase();
+      const subId = existing ? existing.id : key ? 'sub_'+hashPasscode(taskId+':'+key).slice(0, 32) : 'sub_'+crypto.randomUUID();
       const record = {
-        values: body.submission.values || {},
-        images: body.submission.images || {},
+        values: checked.values || {},
+        images: checked.images || {},
         id: subId,
         noticeId: taskId,
         receiptCode,
         submittedAt: nowText(),
         createdMs: existing ? existing.createdMs : Date.now(),
+        reviewStatus: 'pending', reviewNote: '',
       };
-      await subsStore().setJSON(`${taskId}/${subId}`, record);
+      const written = await subsStore().setJSON(`${taskId}/${subId}`, record, existing ? {} : {onlyIfNew:true});
+      if (!written.modified) return json({ok:false,duplicate:true,error:'检测到并发重复提交，请稍后核验原回执。'},409);
       if (task.webhookUrl) {
-        const who = Object.values(record.values).filter(Boolean).slice(0, 2).join(' / ') || '有同学';
+        const who = '一位填报者';
         context.waitUntil(
           fireWebhook(
             task.webhookUrl,
@@ -374,6 +405,7 @@ export default async (req: Request, context: Context) => {
         );
       }
       return json({ ok: true, updated: Boolean(existing), receiptCode, submittedAt: record.submittedAt });
+      } finally { await release(); }
     }
 
     // ---------- 同学：匿名投票（选民签到与匿名票箱物理彻底分离）----------
@@ -413,9 +445,10 @@ export default async (req: Request, context: Context) => {
       let voterKeyHash = '';
       let matchedName = voterName;
 
-      if (trackVoters || !isAnonymous) {
+      if (trackVoters || !isAnonymous || task.voteConfig.requireRoster) {
         if (!voterName) return json({ ok: false, error: '请输入你的姓名' }, 400);
-        if (task.voteConfig.requireRoster && roster.length > 0) {
+        if (task.voteConfig.requireRoster) {
+          if (!roster.length) return json({ok:false,error:'发起人未配置有效选民名单'},403);
           const parsedRoster = roster.map((line) => {
             const parts = String(line).trim().split(/[\s,，\t]+/).filter(Boolean);
             return { name: parts[0] || '', code: parts[1] || '' };
@@ -445,10 +478,11 @@ export default async (req: Request, context: Context) => {
       if (existingVoter) {
         return json({ ok: false, duplicate: true, error: '你已经投过票了，每人仅限 1 票！' }, 409);
       }
-      await votersStore().setJSON(`${taskId}/${voterKeyHash}`, {
+      const reserved = await votersStore().setJSON(`${taskId}/${voterKeyHash}`, {
         name: trackVoters || !isAnonymous ? matchedName : '匿名选民',
         votedAt: nowText(),
-      });
+      }, {onlyIfNew:true});
+      if (!reserved.modified) return json({ok:false,duplicate:true,error:'已收到该投票凭证，请勿重复投票。'},409);
 
       // 2) 写入票箱：匿名投票绝不保存任何身份信息；仅实名投票保存 voterName
       const ballotCode = `B-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
@@ -641,7 +675,7 @@ export default async (req: Request, context: Context) => {
         blobs.map((b) => schedulesStore().get(b.key, { type: 'json' }) as Promise<Task | null>)
       )).filter(Boolean) as Task[];
       items.sort((a, b) => (a.createdMs || 0) - (b.createdMs || 0));
-      return json({ ok: true, items });
+      return json({ ok: true, items: items.map(e => ({availableSlots:e.availableSlots || []})) });
     }
 
     if (m && method === 'POST') {
@@ -662,6 +696,7 @@ export default async (req: Request, context: Context) => {
         ? body.availableSlots.map((s: unknown) => String(s).trim()).filter(Boolean)
         : [];
       if (!name) return json({ ok: false, error: '请填写你的姓名' }, 400);
+      if (availableSlots.some(slot => !task.scheduleConfig?.slots?.includes(slot))) return json({ok:false,error:'包含无效的候选时段'},400);
       if (availableSlots.length === 0) return json({ ok: false, error: '请至少勾选 1 个你有空的时段' }, 400);
       const keyHash = hashPasscode(`${taskId}:${name.toLowerCase()}`);
       const existing = (await schedulesStore().get(`${taskId}/${keyHash}`, { type: 'json' })) as Task | null;

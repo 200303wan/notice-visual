@@ -1,5 +1,5 @@
-import { NoticeData, EligibilityCondition, ActionStep, FormatPitfall, UrgencyLevel } from '../types/notice';
-import { FormField } from '../types/form';
+import type { NoticeData, EligibilityCondition, ActionStep, FormatPitfall, UrgencyLevel } from '../types/notice';
+import type { FormField } from '../types/form';
 
 /**
  * 智能从通知正文中自动提取“本次主要需要采集哪些内容/字段”（免 API Key）
@@ -13,11 +13,13 @@ export function extractFieldsFromNoticeText(
 
   const fields: FormField[] = [];
   const seen = new Set<string>();
+  let source: FormField['source'] = 'explicit';
+  let evidence = '';
   const addField = (f: Omit<FormField, 'id'>) => {
     const key = f.label.replace(/\s+/g, '');
     if (seen.has(key)) return;
     seen.add(key);
-    fields.push({ ...f, id: `auto_${fields.length}_${Date.now()}` });
+    fields.push({ ...f, source, evidence, id: `auto_${fields.length}_${Date.now()}` });
   };
 
   const needsSemicolon = /英文分号|分号|;|多个研究生|多人/.test(text);
@@ -29,12 +31,15 @@ export function extractFieldsFromNoticeText(
   for (const reg of listPatterns) {
     let m: RegExpExecArray | null;
     while ((m = reg.exec(text)) !== null) {
+      evidence = m[0];
       const items = m[1]
         .split(/[、,，/；;和与及]+/)
-        .map((s) => s.replace(/^[（(]?\d+[）).、]?/, '').replace(/等.*$/, '').trim())
+        .map((s) => s.replace(/^[（(]?\d+[）).、]?/, '').replace(/等(?:信息|内容|材料|项目)?$/, '').trim())
         .filter((s) => s.length >= 2 && s.length <= 14 && !/以下|要求|时间|注意|不要|务必/.test(s));
       for (const item of items) {
-        if (/照片|图片|截图|扫描件|证明材料|知情书|证书/.test(item)) {
+        if (/获奖类型|奖项类型/.test(item) && allowedCategories.length >= 2) {
+          addField({label:item,type:'select',required:true,options:allowedCategories});
+        } else if (/照片|图片|截图|扫描件|证明材料|知情书|证书/.test(item)) {
           addField({
             label: item,
             type: 'image',
@@ -118,17 +123,17 @@ export function extractFieldsFromNoticeText(
       re: /获奖等级|奖项等级/,
       field: {
         label: '获奖等级',
-        type: 'select',
+        type: 'text',
         required: true,
-        options: ['特等奖', '一等奖', '二等奖', '三等奖', '其他', '无'],
+        placeholder: '按通知要求填写（不区分时填无）',
       },
     },
-    { re: /节目|案例名称|作品名称|项目名称/, field: { label: '节目/作品/项目名称', type: 'text', required: true, placeholder: '请输入完整名称' } },
+    { re: /节目名称|案例名称|作品名称|项目名称/, field: { label: '节目/作品/项目名称', type: 'text', required: true, placeholder: '请输入完整名称' } },
     { re: /指导教师|指导老师|导师/, field: { label: '指导教师', type: 'text', required: false, placeholder: '请输入指导教师姓名' } },
     { re: /公布年度|获奖年度/, field: { label: '公布年度', type: 'text', required: true, defaultValue: '2026', placeholder: '2026' } },
     // 图片与签名类
     {
-      re: /照片|图片|截图|证件照|证书|证明材料|扫描件|知情同意书/,
+      re: /(?:上传|提交|提供|收集|附上)[^。\n]{0,16}(?:照片|图片|截图|证件照|证书|证明材料|扫描件)|(?:照片|图片|截图|证件照|证书|证明材料|扫描件)[^。\n]{0,8}(?:上传|提交|电子版)/,
       field: {
         label: /证书/.test(text) ? '获奖证书照片' : /截图/.test(text) ? '相关截图上传' : /证件照/.test(text) ? '个人证件照' : '证明图片/照片上传',
         type: 'image',
@@ -147,19 +152,27 @@ export function extractFieldsFromNoticeText(
     },
   ];
 
+  source = 'suggested';
   for (const r of rules) {
-    if (r.re.test(text)) addField(r.field);
+    const match = text.match(r.re);
+    if (match) {
+      evidence = text.split(/\n/).find(line => line.includes(match[0]))?.slice(0, 180) || match[0];
+      if (/无需|不用|不要|不必|不需要|禁止/.test(evidence)) continue;
+      // Keyword matches are suggestions, never silently require private material.
+      addField({ ...r.field, required: false });
+    }
   }
+  evidence = '';
 
   // 如果正文很短未命中任何字段，至少给姓名 + 学号 + 关键填报项
   if (fields.length === 0) {
-    addField({ label: '姓名', type: 'text', required: true, placeholder: '请输入姓名' });
-    addField({ label: '学号', type: 'text', required: true, placeholder: '请输入学号' });
-    addField({ label: '填报内容', type: 'text', required: true, placeholder: '请按通知要求填写' });
+    addField({ label: '姓名', type: 'text', required: false, placeholder: '请输入姓名' });
+    addField({ label: '学号', type: 'text', required: false, placeholder: '请输入学号' });
+    addField({ label: '填报内容', type: 'text', required: false, placeholder: '请按通知要求填写' });
   } else {
     // 确保包含姓名或学号，方便老师汇总识别是谁提交的
     if (!fields.some((f) => /姓名|名字/.test(f.label))) {
-      fields.unshift({ id: `auto_name_${Date.now()}`, label: '姓名', type: 'text', required: true, placeholder: '请输入真实姓名' });
+      fields.unshift({ id: `auto_name_${Date.now()}`, label: '姓名', type: 'text', required: false, source: 'suggested', placeholder: '请输入真实姓名' });
     }
   }
 
@@ -394,7 +407,7 @@ export function parseNoticeLocally(rawText: string): NoticeData {
 
   return {
     id: `notice-${Date.now()}`,
-    rawText: text,
+    rawText,
     title,
     subtitle: `${sender}发布 · 重点与操作指南`,
     urgency,

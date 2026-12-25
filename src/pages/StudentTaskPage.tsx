@@ -32,11 +32,13 @@ import {
   submitPublicSchedule,
   submitStudentResponse,
 } from '../utils/taskApi';
+import { deadlineMs, fieldError, isVisible } from '../utils/workflow';
 import { SignaturePad } from '../components/SignaturePad';
 import { WanWeiLogo } from '../components/WanWeiLogo';
 
 interface StudentTaskPageProps {
   taskId: string;
+  previewTask?: NoticeTaskPublic;
 }
 
 const STUDENT_PROFILE_KEY = 'nv_student_local_profile_v1';
@@ -157,7 +159,7 @@ function renderHighlightedRawText(rawText: string) {
   });
 }
 
-export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
+export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previewTask }) => {
   const [task, setTask] = useState<NoticeTaskPublic | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -171,6 +173,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
   const [duplicatePrompt, setDuplicatePrompt] = useState<{ existingSubmittedAt: string } | null>(
     null
   );
+  const [overwriteCode, setOverwriteCode] = useState('');
   const [receipt, setReceipt] = useState<{
     receiptCode: string;
     submittedAt: string;
@@ -203,8 +206,10 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
 
   // 常用个人信息自动填充标记
   const [autoFilledCount, setAutoFilledCount] = useState(0);
+  const [rememberProfile, setRememberProfile] = useState(false);
 
   useEffect(() => {
+    if (previewTask) { setTask(previewTask); setFormValues(Object.fromEntries(previewTask.fields.map(f => [f.id, f.defaultValue || '']))); setLoading(false); return; }
     setLoading(true);
     setLoadError('');
     fetchPublicTask(taskId)
@@ -250,7 +255,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
         setLoadError(err instanceof Error ? err.message : '加载通知失败');
       })
       .finally(() => setLoading(false));
-  }, [taskId]);
+  }, [taskId, previewTask]);
 
   if (loading) {
     return (
@@ -276,8 +281,8 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
   const { notice, fields } = task;
   const isExpired = Boolean(
     task.deadlineAt &&
-      !Number.isNaN(Date.parse(task.deadlineAt)) &&
-      Date.now() > Date.parse(task.deadlineAt)
+      !Number.isNaN(deadlineMs(task.deadlineAt)) &&
+      Date.now() > deadlineMs(task.deadlineAt)
   );
 
   const conditionVals = notice.conditions.map((c) => answers[c.id]);
@@ -286,8 +291,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
   const hasPitfalls = notice.pitfalls.length > 0;
 
   const isFieldVisible = (f: FormField) => {
-    if (!f.showWhen || !f.showWhen.fieldId) return true;
-    return String(formValues[f.showWhen.fieldId] || '') === f.showWhen.equals;
+    return isVisible(f, fields, formValues);
   };
   const visibleFields = fields.filter(isFieldVisible);
   const isQuotaFull = Boolean(
@@ -344,16 +348,8 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
 
   const doSubmit = async (overwrite: boolean) => {
     for (const f of visibleFields) {
-      if (!f.required) continue;
-      if (f.type === 'image' || f.type === 'signature' || f.type === 'file') {
-        if (!formImages[f.id] || formImages[f.id].length === 0) {
-          alert(`请先完成必填项：${f.label}`);
-          return;
-        }
-      } else if (!String(formValues[f.id] || '').trim()) {
-        alert(`请先填写必填项：${f.label}`);
-        return;
-      }
+      const issue = fieldError(f, String(formValues[f.id] || ''), formImages[f.id]?.length || 0);
+      if (issue) { alert(issue); return; }
     }
 
     const cleanedValues: Record<string, string> = {};
@@ -363,16 +359,17 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
       cleanedValues[f.id] = f.type === 'semicolon_list' ? formatSemicolon(raw) : raw.trim();
     });
 
+    if (previewTask) { alert('预览校验通过，未上传或保存任何记录。'); return; }
     setSubmitting(true);
     setDuplicatePrompt(null);
     try {
       const res = await submitStudentResponse(
         task.id,
-        { values: cleanedValues, images: formImages },
-        overwrite
+        { values: cleanedValues, images: Object.fromEntries(visibleFields.filter(f => formImages[f.id]?.length).map(f => [f.id, formImages[f.id]])) },
+        overwrite, overwriteCode.trim()
       );
       if (res.ok) {
-        saveStudentProfile(visibleFields, cleanedValues);
+        if (rememberProfile) saveStudentProfile(visibleFields, cleanedValues);
         setReceipt({
           receiptCode: res.receiptCode,
           submittedAt: res.submittedAt,
@@ -381,6 +378,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else if ('duplicate' in res && res.duplicate) {
         setDuplicatePrompt({ existingSubmittedAt: res.existingSubmittedAt });
+        if (overwrite) alert(res.error || '回执号不正确');
       } else if (('expired' in res && res.expired) || ('full' in res && res.full)) {
         alert(res.error);
       }
@@ -400,7 +398,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
     e.preventDefault();
     if (!task?.voteConfig) return;
     setVoteError('');
-    const needsIdentity = task.voteConfig.trackVoters !== false || task.voteConfig.anonymous === false;
+    const needsIdentity = task.voteConfig.requireRoster || task.voteConfig.trackVoters !== false || task.voteConfig.anonymous === false;
     if (needsIdentity && !voterName.trim()) {
       setVoteError('请输入你的姓名或学号');
       return;
@@ -409,6 +407,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
       setVoteError('请至少选择一个候选项');
       return;
     }
+    if (previewTask) { alert('预览投票成功，未提交选票。'); return; }
     setSubmitting(true);
     try {
       let clientToken = localStorage.getItem('nv_voter_device_token') || '';
@@ -444,6 +443,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
       setChainError('请填写你的姓名');
       return;
     }
+    if (previewTask) { alert('预览接龙成功，未提交记录。'); return; }
     setSubmitting(true);
     try {
       const res = await joinPublicChain(task.id, {
@@ -478,6 +478,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
       setScheduleError('请至少勾选 1 个你有空的时段');
       return;
     }
+    if (previewTask) { alert('预览校验通过，未提交时间。'); return; }
     setSubmitting(true);
     try {
       const res = await submitPublicSchedule(task.id, {
@@ -501,6 +502,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
   return (
     <div className="min-h-screen bg-[#F7F8FA] text-slate-900 py-8 px-4 pb-20">
       <div className="apple-step-enter max-w-[540px] mx-auto space-y-5">
+        {previewTask && <div role="status" className="p-3 rounded-xl bg-amber-50 text-amber-800 text-xs">正在预览同学端，表单填写仅用于测试，不会联网提交。</div>}
         {/* 提交成功回执 */}
         {receipt && (
           <div className="bg-white rounded-3xl border border-emerald-200 p-7 text-center shadow-[0_4px_24px_rgba(16,185,129,0.08)] space-y-4">
@@ -769,11 +771,11 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
                 </h2>
                 <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">
                   <ShieldCheck className="w-3 h-3" />
-                  {task.voteConfig.anonymous !== false ? '绝对匿名' : '实名表决'}
+                  {task.voteConfig.anonymous !== false ? '匿名选票' : '实名表决'}
                 </span>
               </div>
 
-              {(task.voteConfig.trackVoters !== false || task.voteConfig.anonymous === false) && (
+              {(task.voteConfig.requireRoster || task.voteConfig.trackVoters !== false || task.voteConfig.anonymous === false) && (
                 <div className="space-y-1.5">
                   <label className="block text-xs font-semibold text-slate-800">
                     {task.voteConfig.anonymous !== false ? '身份核验（姓名或学号）' : '投票人姓名/学号'}
@@ -781,7 +783,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
                   </label>
                   <p className="text-[11px] text-slate-400">
                     {task.voteConfig.anonymous !== false
-                      ? '仅用于核对选民名单与防重复投票，提交后立即与你的选票彻底脱钩，发起人也无法查看你投给了谁。'
+                      ? '仅用于核对选民名单与防重复投票，签到信息与选票分开保存，普通汇总不会显示你的投票选择。'
                       : '本次为实名表决，发起人后台将记录你的选择。'}
                   </p>
                   <input
@@ -1067,6 +1069,13 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
                         </option>
                       ))}
                     </select>
+                  ) : field.type === 'multi_select' ? (
+                    <div className="space-y-2">{(field.options || []).map(opt => {
+                      const selected = (formValues[field.id] || '').split(';').filter(Boolean);
+                      return <label key={opt} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selected.includes(opt)} onChange={e => setFormValues(p => ({...p, [field.id]: (e.target.checked ? [...selected,opt] : selected.filter(x => x !== opt)).join(';')}))}/>{opt}</label>;
+                    })}</div>
+                  ) : field.type === 'textarea' ? (
+                    <textarea rows={4} value={formValues[field.id] || ''} onChange={e => setFormValues(p => ({...p, [field.id]: e.target.value}))} className="w-full rounded-xl border border-slate-200 p-3 text-sm" placeholder={field.placeholder || '请输入'+field.label}/>
                   ) : field.type === 'semicolon_list' ? (
                     <div className="flex gap-2">
                       <input
@@ -1213,6 +1222,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
                           ? 'date'
                           : field.type === 'phone'
                           ? 'tel'
+                          : field.type === 'number' ? 'number'
                           : 'text'
                       }
                       value={formValues[field.id] || ''}
@@ -1227,18 +1237,20 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
               ))}
             </div>
 
+            {!previewTask && <div className="text-xs text-slate-500 flex flex-wrap gap-3 items-center"><label className="flex items-center gap-1"><input type="checkbox" checked={rememberProfile} onChange={e => setRememberProfile(e.target.checked)} /> 此浏览器记住我的个人信息</label><button type="button" className="underline" onClick={() => { try { localStorage.removeItem(STUDENT_PROFILE_KEY); } catch {} setRememberProfile(false); setAutoFilledCount(0); }}>清除已记住的信息</button></div>}
             {/* 防重复覆盖确认 */}
             {duplicatePrompt && (
               <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-3">
                 <div className="text-xs font-semibold text-amber-900 flex items-center gap-1.5">
                   <RefreshCw className="w-3.5 h-3.5" />
-                  你已在 {duplicatePrompt.existingSubmittedAt} 提交过，是否用最新内容覆盖？
+                  检测到已有提交{duplicatePrompt.existingSubmittedAt ? '（'+duplicatePrompt.existingSubmittedAt+'）' : ''}，请凭原回执号更新。
                 </div>
+                <input aria-label="原回执号" type="password" value={overwriteCode} onChange={e => setOverwriteCode(e.target.value)} placeholder="输入原回执号（遗失请联系发起人）" className="w-full p-2 border border-amber-200 rounded-lg bg-white"/>
                 <div className="flex gap-2">
                   <button
                     type="button"
                     onClick={() => doSubmit(true)}
-                    disabled={submitting}
+                    disabled={submitting || !overwriteCode.trim()}
                     className="flex-1 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold cursor-pointer"
                   >
                     确认覆盖更新

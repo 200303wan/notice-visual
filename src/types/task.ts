@@ -73,6 +73,8 @@ export interface NoticeTaskPublic {
   scheduleConfig?: ScheduleConfig;
   /** 同学端实时剩余名额参考 */
   currentCount?: number;
+  /** Only admin responses include the last ten revision summaries. */
+  versionHistory?: {updatedAt: string; title: string; deadline: string; fieldLabels: string[]}[];
 }
 
 export interface NoticeTaskSummary {

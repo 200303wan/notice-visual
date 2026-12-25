@@ -8,7 +8,9 @@
     "dev:web": "vite",
     "dev:server": "node server/render-server.mjs",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test tests/workflow.test.mjs tests/api-smoke.mjs",
+    "test:dom": "node tests/dom-smoke.mjs"
   },
   "dependencies": {
     "@netlify/blobs": "^11.1.15",
@@ -36,6 +38,8 @@
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
+    "esbuild": "^0.25.0",
+    "jsdom": "^26.1.0",
     "tailwindcss": "^4.0.9",
     "typescript": "^5.7.3",
     "vite": "^6.1.1"
