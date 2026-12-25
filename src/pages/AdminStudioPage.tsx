@@ -1365,7 +1365,7 @@ export const AdminStudioPage: React.FC = () => {
     setVoteTally(null);
     setNotice((prev) => ({ ...prev, title: `${prev.title}（新）` }));
     setStep(2);
-    setStatusNote('已复用全部字段、花名册与规则！只需改一下标题和截止时间即可重新发布');
+    setStatusNote('已复用全部字段、名单与规则！只需改一下标题和截止时间即可重新发布');
   };
 
   // 审核通过 / 退回补填（一键生成带链接的补填提醒文案）
@@ -2238,7 +2238,7 @@ export const AdminStudioPage: React.FC = () => {
                               }
                             />
                             <span>
-                              <b>仅限下方花名册内成员投票</b>（一人一票，严防外人或刷票）
+                              <b>仅限下方名单内成员投票</b>（一人一票，严防外人或刷票）
                             </span>
                           </label>
                         )}
@@ -2370,7 +2370,7 @@ export const AdminStudioPage: React.FC = () => {
                           全班名单（可选，用于实时看谁还没接龙）
                         </span>
                         <label className="px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer">
-                          <Upload className="w-3 h-3" /> 上传花名册
+                          <Upload className="w-3 h-3" /> 上传名单
                           <input
                             type="file"
                             accept=".xlsx,.xls,.csv,.txt"
@@ -2452,7 +2452,7 @@ export const AdminStudioPage: React.FC = () => {
                           全班名单（可选，用于实时查谁没填时间）
                         </span>
                         <label className="px-3 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer">
-                          <Upload className="w-3 h-3" /> 上传花名册
+                          <Upload className="w-3 h-3" /> 上传名单
                           <input
                             type="file"
                             accept=".xlsx,.xls,.csv,.txt"
@@ -2809,7 +2809,7 @@ export const AdminStudioPage: React.FC = () => {
                       onClick={() => setShowAdvancedBox((v) => !v)}
                       className="w-full flex items-center justify-between text-xs font-medium text-slate-500 hover:text-slate-900 cursor-pointer"
                     >
-                      <span>更多设置：导入全班花名册（实时查未交）/ 到期自动锁单</span>
+                      <span>更多设置：导入全班名单（实时查未交）/ 到期自动锁单</span>
                       {showAdvancedBox ? (
                         <ChevronUp className="w-4 h-4" />
                       ) : (
@@ -2821,10 +2821,10 @@ export const AdminStudioPage: React.FC = () => {
                       <div className="mt-4 space-y-3.5 text-xs">
                         <div className="space-y-1.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-semibold text-slate-700">全班花名册</span>
+                            <span className="font-semibold text-slate-700">全班名单</span>
                             <div className="flex items-center gap-2">
                               <label className="text-[11px] font-semibold text-slate-700 underline cursor-pointer">
-                                上传花名册 (.xlsx/.csv/.txt)
+                                上传名单 (.xlsx/.csv/.txt)
                                 <input
                                   type="file"
                                   accept=".xlsx,.xls,.csv,.txt"
@@ -3143,14 +3143,14 @@ export const AdminStudioPage: React.FC = () => {
                       <span className="text-rose-600 font-semibold">未交 {liveMissing.length}</span>
                     </div>
                   ) : (
-                    <span className="text-xs text-slate-400">上传全班花名册即可实时查看谁未提交</span>
+                    <span className="text-xs text-slate-400">上传全班名单即可实时查看谁未提交</span>
                   )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="px-3.5 py-1.5 rounded-xl border border-slate-200 hover:border-slate-400 bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
                     <Upload className="w-3.5 h-3.5" />
-                    {liveRoster.length > 0 ? '更换花名册' : '导入全班花名册'}
+                    {liveRoster.length > 0 ? '更换点名册' : '导入全班名单'}
                     <input
                       type="file"
                       accept=".xlsx,.xls,.csv,.txt"
