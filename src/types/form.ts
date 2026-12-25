@@ -1,12 +1,17 @@
 export type FormFieldType =
   | 'text'
+  | 'textarea'
+  | 'number'
   | 'select'
+  | 'checkbox'
   | 'semicolon_list'
   | 'phone'
   | 'date'
   | 'image'
   | 'file'
   | 'signature';
+
+export type FieldSourceKind = 'explicit' | 'inferred' | 'template' | 'manual';
 
 export interface FieldCondition {
   /** 依赖的另一个字段 id */
@@ -24,6 +29,14 @@ export interface FormField {
   defaultValue?: string;
   options?: string[];
   helperText?: string;
+  /** 字段来源标注：原文明确要求 / 系统推测项 / 表格模板列 / 手动添加 */
+  source?: FieldSourceKind;
+  /** 原文依据或来源说明 */
+  sourceEvidence?: string;
+  /** 字数/长度上限（文本类字段） */
+  maxLength?: number;
+  /** 自定义正则格式校验（可选） */
+  pattern?: string;
   /** 条件显隐逻辑（借鉴 OpnForm） */
   showWhen?: FieldCondition;
 }

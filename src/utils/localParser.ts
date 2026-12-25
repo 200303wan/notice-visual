@@ -20,6 +20,15 @@ export function extractFieldsFromNoticeText(
     fields.push({ ...f, id: `auto_${fields.length}_${Date.now()}` });
   };
 
+  const findEvidence = (re: RegExp): string | undefined => {
+    const m = text.match(re);
+    if (!m || m.index === undefined) return undefined;
+    const start = Math.max(0, text.lastIndexOf('\n', m.index) + 1);
+    const endIdx = text.indexOf('\n', m.index + m[0].length);
+    const line = text.slice(start, endIdx === -1 ? text.length : endIdx).trim();
+    return line.length > 48 ? line.slice(0, 48) + '…' : line;
+  };
+
   const needsSemicolon = /英文分号|分号|;|多个研究生|多人/.test(text);
 
   // 1) 优先提取“请填写/需收集/采集以下内容/统计内容：A、B、C”显式列举的字段
@@ -29,6 +38,7 @@ export function extractFieldsFromNoticeText(
   for (const reg of listPatterns) {
     let m: RegExpExecArray | null;
     while ((m = reg.exec(text)) !== null) {
+      const evidence = m[0].length > 48 ? m[0].slice(0, 48) + '…' : m[0];
       const items = m[1]
         .split(/[、,，/；;和与及]+/)
         .map((s) => s.replace(/^[（(]?\d+[）).、]?/, '').replace(/等.*$/, '').trim())
@@ -39,6 +49,8 @@ export function extractFieldsFromNoticeText(
             label: item,
             type: 'image',
             required: true,
+            source: 'explicit',
+            sourceEvidence: evidence,
             helperText: '支持手机拍照或相册上传，自动按姓名重命名打包',
           });
         } else if (/签名|签字/.test(item)) {
@@ -46,21 +58,25 @@ export function extractFieldsFromNoticeText(
             label: item,
             type: 'signature',
             required: true,
+            source: 'explicit',
+            sourceEvidence: evidence,
             helperText: '请用手指或鼠标手写签名',
           });
         } else if (/电话|手机|联系/.test(item)) {
-          addField({ label: item, type: 'phone', required: true, placeholder: '请输入11位手机号' });
+          addField({ label: item, type: 'phone', required: true, source: 'explicit', sourceEvidence: evidence, placeholder: '请输入11位手机号' });
         } else if (/日期|时间/.test(item) && !/年度/.test(item)) {
-          addField({ label: item, type: 'date', required: true });
+          addField({ label: item, type: 'date', required: true, source: 'explicit', sourceEvidence: evidence });
         } else if (/学号|姓名/.test(item) && needsSemicolon) {
           addField({
             label: item,
             type: 'semicolon_list',
             required: true,
+            source: 'explicit',
+            sourceEvidence: evidence,
             placeholder: '多人按顺序用英文分号 ; 隔开',
           });
         } else {
-          addField({ label: item, type: 'text', required: true, placeholder: `请输入${item}` });
+          addField({ label: item, type: 'text', required: true, source: 'explicit', sourceEvidence: evidence, placeholder: `请输入${item}` });
         }
       }
     }
@@ -118,26 +134,30 @@ export function extractFieldsFromNoticeText(
       re: /获奖等级|奖项等级/,
       field: {
         label: '获奖等级',
-        type: 'select',
+        type: /一等奖.*二等奖/.test(text) ? 'select' : 'text',
         required: true,
-        options: ['特等奖', '一等奖', '二等奖', '三等奖', '其他', '无'],
+        options: /一等奖.*二等奖/.test(text)
+          ? ['特等奖', '一等奖', '二等奖', '三等奖', '无']
+          : undefined,
+        placeholder: /可填[“"「]?无/.test(text) ? '如不区分等级，请填“无”' : '请输入获奖等级',
+        helperText: /可填[“"「]?无/.test(text) ? '原文要求：如不区分等级可填“无”' : undefined,
       },
     },
     { re: /节目|案例名称|作品名称|项目名称/, field: { label: '节目/作品/项目名称', type: 'text', required: true, placeholder: '请输入完整名称' } },
     { re: /指导教师|指导老师|导师/, field: { label: '指导教师', type: 'text', required: false, placeholder: '请输入指导教师姓名' } },
     { re: /公布年度|获奖年度/, field: { label: '公布年度', type: 'text', required: true, defaultValue: '2026', placeholder: '2026' } },
-    // 图片与签名类
+    // 图片与签名类（仅在原文明确要求上传/提交照片、截图、证明材料时触发，避免因「证书顺序」等词语误判）
     {
-      re: /照片|图片|截图|证件照|证书|证明材料|扫描件|知情同意书/,
+      re: /(?:上传|提交|附|发|收集|交)[^\n。]{0,10}(?:照片|图片|截图|证件照|证书照片|证书扫描件|证明材料|扫描件|知情同意书)|(?:照片|截图|证件照|扫描件|知情同意书)[^\n。]{0,8}(?:上传|提交|发送|打包)/,
       field: {
         label: /证书/.test(text) ? '获奖证书照片' : /截图/.test(text) ? '相关截图上传' : /证件照/.test(text) ? '个人证件照' : '证明图片/照片上传',
         type: 'image',
-        required: /必须|务必|附|上传|提交.*(照|图|截图|证书)/.test(text),
+        required: /必须|务必|附|上传|提交/.test(text),
         helperText: '支持手机直接拍照或相册多选，汇总时自动按姓名重命名',
       },
     },
     {
-      re: /签字|签名|承诺书|知情同意/,
+      re: /(?:手写|本人|请)[^\n。]{0,6}(?:签字|签名)|(?:承诺书|知情同意书)[^\n。]{0,8}(?:签字|签名)/,
       field: {
         label: '本人手写签名',
         type: 'signature',
@@ -148,22 +168,118 @@ export function extractFieldsFromNoticeText(
   ];
 
   for (const r of rules) {
-    if (r.re.test(text)) addField(r.field);
+    if (r.re.test(text)) {
+      addField({
+        ...r.field,
+        source: 'explicit',
+        sourceEvidence: findEvidence(r.re),
+      });
+    }
   }
 
-  // 如果正文很短未命中任何字段，至少给姓名 + 学号 + 关键填报项
+  // 如果正文很短未命中任何字段，给出基础建议项（清晰标注为「推测项」）
   if (fields.length === 0) {
-    addField({ label: '姓名', type: 'text', required: true, placeholder: '请输入姓名' });
-    addField({ label: '学号', type: 'text', required: true, placeholder: '请输入学号' });
-    addField({ label: '填报内容', type: 'text', required: true, placeholder: '请按通知要求填写' });
+    addField({ label: '姓名', type: 'text', required: true, source: 'inferred', sourceEvidence: '系统建议补全，便于识别提交人', placeholder: '请输入姓名' });
+    addField({ label: '学号', type: 'text', required: true, source: 'inferred', sourceEvidence: '系统建议补全，便于汇总对齐', placeholder: '请输入学号' });
+    addField({ label: '填报内容', type: 'textarea', required: true, source: 'inferred', sourceEvidence: '系统建议补全', placeholder: '请按通知要求填写' });
   } else {
     // 确保包含姓名或学号，方便老师汇总识别是谁提交的
     if (!fields.some((f) => /姓名|名字/.test(f.label))) {
-      fields.unshift({ id: `auto_name_${Date.now()}`, label: '姓名', type: 'text', required: true, placeholder: '请输入真实姓名' });
+      fields.unshift({
+        id: `auto_name_${Date.now()}`,
+        label: '姓名',
+        type: 'text',
+        required: true,
+        source: 'inferred',
+        sourceEvidence: '原文未提及，系统建议保留以便汇总识别',
+        placeholder: '请输入真实姓名',
+      });
     }
   }
 
   return fields;
+}
+
+/**
+ * 将中文自然语言截止时间规范化为完整「YYYY年MM月DD日 HH:mm」与 datetime-local 格式，并判断是否已过期
+ */
+export function parseDeadlineToIso(
+  deadlineText: string
+): { normalizedText: string; deadlineAt: string; isExpired: boolean } {
+  const s = (deadlineText || '').trim();
+  if (!s) return { normalizedText: '', deadlineAt: '', isExpired: false };
+
+  const now = new Date();
+  let year = now.getFullYear();
+  let month = now.getMonth() + 1;
+  let day = now.getDate();
+  let hour = 23;
+  let minute = 59;
+  let matchedDate = false;
+
+  const fullDate = s.match(/(\d{4})\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})/);
+  const mdDate = s.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/);
+  if (fullDate) {
+    year = Number(fullDate[1]);
+    month = Number(fullDate[2]);
+    day = Number(fullDate[3]);
+    matchedDate = true;
+  } else if (mdDate) {
+    month = Number(mdDate[1]);
+    day = Number(mdDate[2]);
+    matchedDate = true;
+  } else if (/明天/.test(s)) {
+    const d = new Date(now);
+    d.setDate(d.getDate() + 1);
+    year = d.getFullYear();
+    month = d.getMonth() + 1;
+    day = d.getDate();
+    matchedDate = true;
+  } else if (/后天/.test(s)) {
+    const d = new Date(now);
+    d.setDate(d.getDate() + 2);
+    year = d.getFullYear();
+    month = d.getMonth() + 1;
+    day = d.getDate();
+    matchedDate = true;
+  } else if (/今天|今晚/.test(s)) {
+    matchedDate = true;
+  }
+
+  if (!matchedDate) {
+    return { normalizedText: s, deadlineAt: '', isExpired: false };
+  }
+
+  const timeMatch = s.match(/(上午|下午|中午|晚上|晚)?\s*(\d{1,2})\s*(?:[:：点时]\s*(\d{1,2})?)/);
+  if (timeMatch) {
+    const period = timeMatch[1] || '';
+    let h = Number(timeMatch[2]);
+    const mi = timeMatch[3] ? Number(timeMatch[3]) : 0;
+    if ((period === '下午' || period === '晚上' || period === '晚') && h >= 1 && h <= 11) {
+      h += 12;
+    }
+    if (h >= 0 && h <= 23) {
+      hour = h;
+      minute = mi >= 0 && mi <= 59 ? mi : 0;
+    }
+  }
+
+  const target = new Date(year, month - 1, day, hour, minute, 0, 0);
+  if (isNaN(target.getTime())) {
+    return { normalizedText: s, deadlineAt: '', isExpired: false };
+  }
+
+  const yyyy = target.getFullYear();
+  const mm = String(target.getMonth() + 1).padStart(2, '0');
+  const dd = String(target.getDate()).padStart(2, '0');
+  const hh = String(target.getHours()).padStart(2, '0');
+  const mi = String(target.getMinutes()).padStart(2, '0');
+
+  return {
+    normalizedText: `${yyyy}年${mm}月${dd}日 ${hh}:${mi} 前`,
+    deadlineAt: `${yyyy}-${mm}-${dd}T${hh}:${mi}`,
+    isExpired: target.getTime() < Date.now(),
+  };
 }
 
 /**
@@ -202,7 +318,8 @@ export function parseNoticeLocally(rawText: string): NoticeData {
   for (const reg of deadlinePatterns) {
     const m = text.match(reg);
     if (m && m[1]) {
-      deadline = m[1].trim();
+      const parsedDl = parseDeadlineToIso(m[1].trim());
+      deadline = parsedDl.normalizedText || m[1].trim();
       break;
     }
   }

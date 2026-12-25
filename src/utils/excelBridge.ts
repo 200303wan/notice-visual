@@ -417,12 +417,14 @@ export async function parseExcelTemplate(
     });
 
   // 仅当通知正文明确提到需要上传照片/图片/证书时才自动附加图片项，避免无关字段干扰
-  if (/照片|图片|截图|证书|证明材料|扫描件/.test(rawNoticeText)) {
+  if (/(?:上传|提交|附|收集)[^\n。]{0,10}(?:照片|图片|截图|证书照片|证明材料|扫描件)/.test(rawNoticeText)) {
     fields.push({
       id: `img_proof_${Date.now()}`,
       label: '证明材料/照片上传',
       type: 'image',
       required: false,
+      source: 'inferred',
+      sourceEvidence: '正文提及材料/照片，可按需保留或删除',
       helperText: '支持拍照或相册选图，导出时自动按姓名重命名',
     });
   }
@@ -518,6 +520,8 @@ export function buildDefaultFieldsForNotice(notice: NoticeData): FormField[] {
         label: '竞赛/展演类型',
         type: 'text',
         required: true,
+        source: 'explicit',
+        sourceEvidence: '原文第1条：教育部主办的全国大学生艺术展演活动',
         defaultValue: '教育部主办的全国大学生艺术展演活动',
         placeholder: '教育部主办的全国大学生艺术展演活动',
       },
@@ -526,6 +530,8 @@ export function buildDefaultFieldsForNotice(notice: NoticeData): FormField[] {
         label: '获奖类型',
         type: 'select',
         required: true,
+        source: 'explicit',
+        sourceEvidence: '原文第2条：限以下七类',
         options:
           notice.allowedCategories.length > 0
             ? notice.allowedCategories
@@ -543,23 +549,20 @@ export function buildDefaultFieldsForNotice(notice: NoticeData): FormField[] {
       {
         id: 'f_level',
         label: '获奖等级',
-        type: 'select',
-        required: true,
-        options: ['一等奖', '二等奖', '三等奖', '无'],
-        helperText: '不区分等级请直接选“无”',
-      },
-      {
-        id: 'f_work',
-        label: '节目/案例名称',
         type: 'text',
         required: true,
-        placeholder: '例如：我的自白书',
+        source: 'explicit',
+        sourceEvidence: '原文第3条：如不区分等级，可填“无”',
+        placeholder: '如不区分等级，请填“无”',
+        helperText: '原文未限定固定等级选项，不区分等级请直接填“无”',
       },
       {
         id: 'f_student_id',
         label: '学号',
         type: 'semicolon_list',
         required: true,
+        source: 'explicit',
+        sourceEvidence: '原文第4条：按证书顺序用英文分号 ; 隔开',
         placeholder: '多个学号随便用空格或顿号隔开，自动转英文分号 ;',
         helperText: '按证书顺序填写，自动格式化为 XXX;XXX',
       },
@@ -568,37 +571,20 @@ export function buildDefaultFieldsForNotice(notice: NoticeData): FormField[] {
         label: '姓名',
         type: 'semicolon_list',
         required: true,
+        source: 'explicit',
+        sourceEvidence: '原文第4条：张三;李四',
         placeholder: '例如：张三、李四（自动转为 张三;李四）',
         helperText: '按证书顺序填写，自动格式化为 张三;李四',
-      },
-      {
-        id: 'f_advisor',
-        label: '指导教师',
-        type: 'text',
-        required: false,
-        placeholder: '填写指导教师姓名',
       },
       {
         id: 'f_year',
         label: '公布年度',
         type: 'text',
         required: true,
+        source: 'explicit',
+        sourceEvidence: '原文第5条：填2026',
         defaultValue: '2026',
         placeholder: '2026',
-      },
-      {
-        id: 'f_phone',
-        label: '联系电话（个人信息）',
-        type: 'phone',
-        required: false,
-        placeholder: '方便老师核对时联系你',
-      },
-      {
-        id: 'f_cert_img',
-        label: '获奖证书照片（收集图片）',
-        type: 'image',
-        required: false,
-        helperText: '上传证书扫描件或清晰拍照，汇总时自动按学号姓名重命名打包',
       },
     ];
   }

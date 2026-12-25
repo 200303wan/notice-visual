@@ -37,6 +37,8 @@ import { WanWeiLogo } from '../components/WanWeiLogo';
 
 interface StudentTaskPageProps {
   taskId: string;
+  /** 发布前手机预览模式：传入本地草稿任务，不请求网络、不产生正式提交记录 */
+  previewTask?: NoticeTaskPublic;
 }
 
 const STUDENT_PROFILE_KEY = 'nv_student_local_profile_v1';
@@ -157,7 +159,8 @@ function renderHighlightedRawText(rawText: string) {
   });
 }
 
-export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
+export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previewTask }) => {
+  const isPreview = Boolean(previewTask);
   const [task, setTask] = useState<NoticeTaskPublic | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -205,33 +208,44 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
   const [autoFilledCount, setAutoFilledCount] = useState(0);
 
   useEffect(() => {
+    const hydrateTask = (t: NoticeTaskPublic) => {
+      setTask(t);
+      const profile = isPreview ? {} : loadStudentProfile();
+      const defaults: Record<string, string> = {};
+      let filled = 0;
+      t.fields.forEach((f) => {
+        if (f.defaultValue) {
+          defaults[f.id] = f.defaultValue;
+        } else {
+          const pk = matchProfileKey(f.label);
+          if (pk && profile[pk]) {
+            defaults[f.id] = profile[pk]!;
+            filled++;
+          }
+        }
+      });
+      setFormValues(defaults);
+      setAutoFilledCount(filled);
+      if (profile.name) {
+        setVoterName(profile.name);
+        setChainName(profile.name);
+        setScheduleName(profile.name);
+      }
+      if (profile.sid) setVerifyCode(profile.sid.slice(-4));
+    };
+
+    if (previewTask) {
+      setLoading(false);
+      setLoadError('');
+      hydrateTask(previewTask);
+      return;
+    }
+
     setLoading(true);
     setLoadError('');
     fetchPublicTask(taskId)
       .then((t) => {
-        setTask(t);
-        const profile = loadStudentProfile();
-        const defaults: Record<string, string> = {};
-        let filled = 0;
-        t.fields.forEach((f) => {
-          if (f.defaultValue) {
-            defaults[f.id] = f.defaultValue;
-          } else {
-            const pk = matchProfileKey(f.label);
-            if (pk && profile[pk]) {
-              defaults[f.id] = profile[pk]!;
-              filled++;
-            }
-          }
-        });
-        setFormValues(defaults);
-        setAutoFilledCount(filled);
-        if (profile.name) {
-          setVoterName(profile.name);
-          setChainName(profile.name);
-          setScheduleName(profile.name);
-        }
-        if (profile.sid) setVerifyCode(profile.sid.slice(-4));
+        hydrateTask(t);
         if (t.collectionMode === 'vote') {
           fetchPublicVoteResults(t.id).then(setVoteTally).catch(() => {});
         } else if (t.collectionMode === 'chain') {
@@ -250,7 +264,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
         setLoadError(err instanceof Error ? err.message : '加载通知失败');
       })
       .finally(() => setLoading(false));
-  }, [taskId]);
+  }, [taskId, previewTask]);
 
   if (loading) {
     return (
@@ -344,16 +358,48 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
 
   const doSubmit = async (overwrite: boolean) => {
     for (const f of visibleFields) {
-      if (!f.required) continue;
-      if (f.type === 'image' || f.type === 'signature' || f.type === 'file') {
-        if (!formImages[f.id] || formImages[f.id].length === 0) {
-          alert(`请先完成必填项：${f.label}`);
+      const val = String(formValues[f.id] || '').trim();
+      if (f.required) {
+        if (f.type === 'image' || f.type === 'signature' || f.type === 'file') {
+          if (!formImages[f.id] || formImages[f.id].length === 0) {
+            alert(`请先完成必填项：${f.label}`);
+            return;
+          }
+        } else if (!val) {
+          alert(`请先填写必填项：${f.label}`);
           return;
         }
-      } else if (!String(formValues[f.id] || '').trim()) {
-        alert(`请先填写必填项：${f.label}`);
+      }
+      if (val && f.maxLength && f.maxLength > 0 && val.length > f.maxLength) {
+        alert(`「${f.label}」超过最大字数限制（最多 ${f.maxLength} 字）`);
         return;
       }
+      if (val && f.type === 'phone' && !/^[0-9+\-\s]{7,20}$/.test(val)) {
+        alert(`「${f.label}」格式不正确，请输入有效手机号或联系电话`);
+        return;
+      }
+      if (val && f.type === 'number' && isNaN(Number(val))) {
+        alert(`「${f.label}」请输入有效数字`);
+        return;
+      }
+      if (val && f.pattern) {
+        try {
+          if (!new RegExp(f.pattern).test(val)) {
+            alert(`「${f.label}」格式不符合要求，请核对后再提交`);
+            return;
+          }
+        } catch {
+          // ignore invalid regex
+        }
+      }
+    }
+
+    if (isPreview) {
+      setReceipt({
+        receiptCode: 'PREVIEW',
+        submittedAt: new Date().toLocaleString('zh-CN', { hour12: false }),
+      });
+      return;
     }
 
     const cleanedValues: Record<string, string> = {};
@@ -409,6 +455,10 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
       setVoteError('请至少选择一个候选项');
       return;
     }
+    if (isPreview) {
+      setBallotCode('PREVIEW-VOTE');
+      return;
+    }
     setSubmitting(true);
     try {
       let clientToken = localStorage.getItem('nv_voter_device_token') || '';
@@ -442,6 +492,14 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
     setChainError('');
     if (!chainName.trim()) {
       setChainError('请填写你的姓名');
+      return;
+    }
+    if (isPreview) {
+      setChainJoined(true);
+      setChainEntries((prev) => [
+        ...prev,
+        { id: 'preview', name: chainName.trim(), note: chainNote.trim(), submittedAt: '预览模拟' },
+      ]);
       return;
     }
     setSubmitting(true);
@@ -478,6 +536,10 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
       setScheduleError('请至少勾选 1 个你有空的时段');
       return;
     }
+    if (isPreview) {
+      setScheduleSaved(true);
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await submitPublicSchedule(task.id, {
@@ -499,8 +561,14 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-slate-900 py-8 px-4 pb-20">
+    <div className={`${isPreview ? 'bg-[#F7F8FA] py-4 px-3 pb-10' : 'min-h-screen bg-[#F7F8FA] py-8 px-4 pb-20'} text-slate-900`}>
       <div className="apple-step-enter max-w-[540px] mx-auto space-y-5">
+        {isPreview && (
+          <div className="px-3.5 py-2 rounded-2xl bg-slate-900 text-white text-[11px] font-medium flex items-center justify-between">
+            <span>同学视角预览模式</span>
+            <span className="text-white/70">试填不会产生正式记录</span>
+          </div>
+        )}
         {/* 提交成功回执 */}
         {receipt && (
           <div className="bg-white rounded-3xl border border-emerald-200 p-7 text-center shadow-[0_4px_24px_rgba(16,185,129,0.08)] space-y-4">
@@ -1206,22 +1274,79 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId }) => {
                         </div>
                       )}
                     </div>
+                  ) : field.type === 'checkbox' ? (
+                    <div className="flex flex-wrap gap-2">
+                      {(field.options || ['选项1', '选项2']).map((opt) => {
+                        const selected = (formValues[field.id] || '')
+                          .split('、')
+                          .filter(Boolean);
+                        const active = selected.includes(opt);
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => {
+                              const next = active
+                                ? selected.filter((x) => x !== opt)
+                                : [...selected, opt];
+                              setFormValues((p) => ({ ...p, [field.id]: next.join('、') }));
+                            }}
+                            className={`px-3 py-2 rounded-xl border text-xs font-medium transition cursor-pointer ${
+                              active
+                                ? 'border-slate-900 bg-slate-900 text-white'
+                                : 'border-slate-200 bg-slate-50/50 text-slate-700 hover:border-slate-400'
+                            }`}
+                          >
+                            {active ? '✓ ' : ''}
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : field.type === 'textarea' ? (
+                    <div className="space-y-1">
+                      <textarea
+                        rows={3}
+                        maxLength={field.maxLength || undefined}
+                        value={formValues[field.id] || ''}
+                        onChange={(e) =>
+                          setFormValues((p) => ({ ...p, [field.id]: e.target.value }))
+                        }
+                        placeholder={field.placeholder || `请输入${field.label}`}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition resize-y"
+                      />
+                      {field.maxLength && field.maxLength > 0 && (
+                        <div className="text-right text-[10px] text-slate-400">
+                          {(formValues[field.id] || '').length} / {field.maxLength}
+                        </div>
+                      )}
+                    </div>
                   ) : (
-                    <input
-                      type={
-                        field.type === 'date'
-                          ? 'date'
-                          : field.type === 'phone'
-                          ? 'tel'
-                          : 'text'
-                      }
-                      value={formValues[field.id] || ''}
-                      onChange={(e) =>
-                        setFormValues((p) => ({ ...p, [field.id]: e.target.value }))
-                      }
-                      placeholder={field.placeholder || `请输入${field.label}`}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition"
-                    />
+                    <div className="space-y-1">
+                      <input
+                        type={
+                          field.type === 'date'
+                            ? 'date'
+                            : field.type === 'phone'
+                            ? 'tel'
+                            : field.type === 'number'
+                            ? 'number'
+                            : 'text'
+                        }
+                        maxLength={field.maxLength || undefined}
+                        value={formValues[field.id] || ''}
+                        onChange={(e) =>
+                          setFormValues((p) => ({ ...p, [field.id]: e.target.value }))
+                        }
+                        placeholder={field.placeholder || `请输入${field.label}`}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition"
+                      />
+                      {field.maxLength && field.maxLength > 0 && (
+                        <div className="text-right text-[10px] text-slate-400">
+                          {(formValues[field.id] || '').length} / {field.maxLength}
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               ))}

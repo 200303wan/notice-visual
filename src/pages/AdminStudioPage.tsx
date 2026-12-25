@@ -39,6 +39,11 @@ import {
   MessageSquare,
   ScanText,
   Pencil,
+  Smartphone,
+  GripVertical,
+  Undo2,
+  AlertTriangle,
+  Clock,
 } from 'lucide-react';
 import { NoticeData, LLMConfig, PosterTheme } from '../types/notice';
 import { FormField, FormFieldType, FormSubmission } from '../types/form';
@@ -54,8 +59,12 @@ import {
   VoteConfig,
   VoteTally,
 } from '../types/task';
-import { PRESET_NOTICES } from '../data/presets';
-import { parseNoticeLocally, extractFieldsFromNoticeText } from '../utils/localParser';
+import { PRESET_NOTICES, getPresetDeadlineAt } from '../data/presets';
+import {
+  parseNoticeLocally,
+  extractFieldsFromNoticeText,
+  parseDeadlineToIso,
+} from '../utils/localParser';
 import { parseNoticeWithLLM } from '../utils/llmParser';
 import {
   buildFieldsForMode,
@@ -83,12 +92,14 @@ import { recognizeNoticeImage } from '../utils/ocrHelper';
 import { PosterView } from '../components/PosterView';
 import { VideoStudioView } from '../components/VideoStudioView';
 import { WanWeiLogo } from '../components/WanWeiLogo';
+import { StudentTaskPage } from './StudentTaskPage';
 
 type WizardStep = 1 | 2 | 3;
 
 const LLM_STORAGE_KEY = 'notice_visual_llm_config';
 const ACTIVE_SESSION_KEY = 'nv_active_admin_session';
 const SAVED_ROSTERS_KEY = 'nv_saved_class_rosters';
+const ADMIN_DRAFT_KEY = 'nv_admin_draft_v1';
 
 interface SavedRoster {
   id: string;
@@ -204,6 +215,132 @@ export const AdminStudioPage: React.FC = () => {
     fieldId: string;
     value: string;
   } | null>(null);
+  const [showPhonePreview, setShowPhonePreview] = useState(false);
+  const [showRawCompare, setShowRawCompare] = useState(false);
+  const [fieldUndoStack, setFieldUndoStack] = useState<FormField[][]>([]);
+  const [dragFieldIdx, setDragFieldIdx] = useState<number | null>(null);
+  const [rosterTab, setRosterTab] = useState<'missing' | 'submitted' | 'anomaly'>('missing');
+  const [hasRecoverableDraft, setHasRecoverableDraft] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem(ADMIN_DRAFT_KEY);
+      if (!raw) return false;
+      const d = JSON.parse(raw);
+      return Boolean(d?.rawText?.trim() || d?.notice?.title);
+    } catch {
+      return false;
+    }
+  });
+
+  const updateFieldsWithUndo = (updater: (prev: FormField[]) => FormField[]) => {
+    setFields((prev) => {
+      setFieldUndoStack((stk) => [...stk.slice(-14), prev]);
+      return updater(prev);
+    });
+  };
+
+  const handleUndoFields = () => {
+    setFieldUndoStack((stk) => {
+      if (stk.length === 0) return stk;
+      const last = stk[stk.length - 1];
+      setFields(last);
+      return stk.slice(0, -1);
+    });
+  };
+
+  const handleRestoreDraft = () => {
+    try {
+      const raw = localStorage.getItem(ADMIN_DRAFT_KEY);
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (d.collectionMode) setCollectionMode(d.collectionMode);
+      if (typeof d.rawText === 'string') setRawText(d.rawText);
+      if (d.notice) setNotice(d.notice);
+      if (Array.isArray(d.fields)) setFields(d.fields);
+      if (typeof d.deadlineAt === 'string') setDeadlineAt(d.deadlineAt);
+      if (typeof d.rosterText === 'string') setRosterText(d.rosterText);
+      if (typeof d.maxSubmissions === 'number') setMaxSubmissions(d.maxSubmissions);
+      if (d.voteConfig) setVoteConfig(d.voteConfig);
+      if (d.chainConfig) setChainConfig(d.chainConfig);
+      if (d.scheduleConfig) setScheduleConfig(d.scheduleConfig);
+      setHasRecoverableDraft(false);
+      setStatusNote(`已恢复上次自动保存的草稿${d.savedAt ? `（${d.savedAt}）` : ''}`);
+    } catch {
+      setHasRecoverableDraft(false);
+    }
+  };
+
+  const handleClearDraft = () => {
+    try {
+      localStorage.removeItem(ADMIN_DRAFT_KEY);
+    } catch {
+      // ignore
+    }
+    setHasRecoverableDraft(false);
+  };
+
+  // 修复模式切换串数据 Bug：切换模式时按新模式彻底重置/重算对应字段
+  const handleSelectMode = (nextMode: CollectionMode) => {
+    const prevMode = collectionMode;
+    setCollectionMode(nextMode);
+    if (nextMode === 'images') {
+      setSourceFileName('');
+      setImportedFiles([]);
+      setTemplateXlsxBase64('');
+      setFields(buildFieldsForMode('images', notice));
+      setStatusNote('已切换为「收图片 / 照片」模式');
+      return;
+    }
+    if (nextMode === 'vote') {
+      setSourceFileName('');
+      if (!notice.title || notice.title === '重要通知速览') {
+        setNotice((prev) => ({
+          ...prev,
+          title: '班级投票',
+          subtitle: '可在下一步自由设置匿名/实名、是否查谁没投',
+          scopeSummary: '请在截止时间前完成投票。',
+        }));
+      }
+      return;
+    }
+    if (nextMode === 'chain') {
+      setSourceFileName('');
+      if (!notice.title || notice.title === '重要通知速览') {
+        setNotice((prev) => ({
+          ...prev,
+          title: '群接龙统计',
+          subtitle: '免手改格式 · 自动编号 · 实时查谁没接',
+          scopeSummary: '请按要求填写姓名并参与接龙。',
+        }));
+      }
+      return;
+    }
+    if (nextMode === 'schedule') {
+      setSourceFileName('');
+      if (!notice.title || notice.title === '重要通知速览') {
+        setNotice((prev) => ({
+          ...prev,
+          title: '班级活动 / 班会时间协调',
+          subtitle: '勾选你有空的时段 · 系统自动算出最多人有空的黄金时间',
+          scopeSummary: '请勾选你方便参加的所有时段（可多选）。',
+        }));
+      }
+      return;
+    }
+    // 切回 info / word 时：如果之前是收图片/投票/接龙/约时间，必须清掉残留字段并按当前正文重新识别！
+    if (prevMode === 'images' || prevMode === 'vote' || prevMode === 'chain' || prevMode === 'schedule') {
+      setLastParsedRaw('');
+      if (rawText.trim()) {
+        const autoParsed = parseNoticeLocally(rawText);
+        const isPresetArt = rawText.includes('全国大学生艺术展演活动');
+        const nextFields = isPresetArt
+          ? buildFieldsForMode('info', PRESET_NOTICES[0])
+          : extractFieldsFromNoticeText(rawText, autoParsed.allowedCategories);
+        setFields(nextFields.length > 0 ? nextFields : buildFieldsForMode(nextMode, autoParsed));
+      } else {
+        setFields(buildFieldsForMode(nextMode, notice));
+      }
+    }
+  };
 
   // 可折叠高级区（保持界面极简）
   const [showApiBox, setShowApiBox] = useState(false);
@@ -216,6 +353,48 @@ export const AdminStudioPage: React.FC = () => {
 
   // 已发布与汇总状态
   const [activeTask, setActiveTask] = useState<NoticeTaskPublic | null>(null);
+
+  // 草稿自动保存（防抖 600ms，未发布状态下自动保护防刷新丢失）
+  useEffect(() => {
+    if (activeTask || step === 3) return;
+    if (!rawText.trim() && !sourceFileName) return;
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(
+          ADMIN_DRAFT_KEY,
+          JSON.stringify({
+            collectionMode,
+            rawText,
+            notice,
+            fields,
+            deadlineAt,
+            rosterText,
+            maxSubmissions,
+            voteConfig,
+            chainConfig,
+            scheduleConfig,
+            savedAt: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
+          })
+        );
+      } catch {
+        // ignore quota errors
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [
+    activeTask,
+    step,
+    collectionMode,
+    rawText,
+    notice,
+    fields,
+    deadlineAt,
+    rosterText,
+    maxSubmissions,
+    voteConfig,
+    chainConfig,
+    scheduleConfig,
+  ]);
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedMemo, setCopiedMemo] = useState(false);
@@ -724,8 +903,16 @@ export const AdminStudioPage: React.FC = () => {
     }
     if (rawText.trim() && rawText.trim() !== lastParsedRaw.trim()) {
       const autoParsed = parseNoticeLocally(rawText);
-      if (!sourceFileName) {
-        const autoFields = extractFieldsFromNoticeText(rawText, autoParsed.allowedCategories);
+      const dlInfo = parseDeadlineToIso(autoParsed.deadline);
+      if (dlInfo.deadlineAt && !deadlineAt) {
+        setDeadlineAt(dlInfo.deadlineAt);
+      }
+      // 仅在非 Excel 模板且非专项收图模式下自动重算字段，避免串字段
+      if (!templateXlsxBase64 && collectionMode !== 'images') {
+        const isPresetArt = rawText.includes('全国大学生艺术展演活动');
+        const autoFields = isPresetArt
+          ? buildFieldsForMode('info', PRESET_NOTICES[0])
+          : extractFieldsFromNoticeText(rawText, autoParsed.allowedCategories);
         if (autoFields.length > 0) {
           setFields(autoFields);
           const keyNames = autoFields.map((f) => f.label).slice(0, 6).join('、');
@@ -734,11 +921,15 @@ export const AdminStudioPage: React.FC = () => {
       }
       setNotice({
         ...autoParsed,
+        deadline: dlInfo.normalizedText || autoParsed.deadline,
         rawText: rawText.trim(),
         attachment: sourceFileName || autoParsed.attachment,
         theme: notice.theme,
       });
       setLastParsedRaw(rawText.trim());
+    } else if (!deadlineAt && notice.deadline) {
+      const dlInfo = parseDeadlineToIso(notice.deadline);
+      if (dlInfo.deadlineAt) setDeadlineAt(dlInfo.deadlineAt);
     }
     setStep(2);
   };
@@ -837,6 +1028,7 @@ export const AdminStudioPage: React.FC = () => {
             : null
         );
         setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
+        handleClearDraft();
         setStatusNote('发布成功！直接复制链接或二维码发到群里即可');
       }
       await refreshTaskList();
@@ -1076,6 +1268,53 @@ export const AdminStudioPage: React.FC = () => {
   const livePct =
     liveRoster.length > 0 ? Math.round((liveSubmitted.length / liveRoster.length) * 100) : 0;
 
+  // 异常 / 待补填记录检测（必填文字项为空、或含明显占位符）
+  const anomalySubmissions = submissions.filter((sub) => {
+    return fields.some((f) => {
+      if (!f.required || f.type === 'image' || f.type === 'signature' || f.type === 'file') return false;
+      const v = String(sub.values[f.id] || '').trim();
+      return !v || /^(待填|待定|xxx|test|测试|无数据)$/i.test(v);
+    });
+  });
+
+  // 截止时间过期预警检测
+  const deadlineWarningExpired = (() => {
+    if (deadlineAt) {
+      const ts = Date.parse(deadlineAt);
+      return !isNaN(ts) && ts < Date.now();
+    }
+    return parseDeadlineToIso(notice.deadline).isExpired;
+  })();
+
+  // 一键延期 +24h（已发布任务直接延长锁单时间并同步云端）
+  const handleExtendDeadline24h = async () => {
+    if (!activeTask || !adminPasscode.trim()) return;
+    const baseMs =
+      activeTask.deadlineAt && !isNaN(Date.parse(activeTask.deadlineAt))
+        ? Math.max(Date.now(), Date.parse(activeTask.deadlineAt))
+        : Date.now();
+    const nextDate = new Date(baseMs + 24 * 60 * 60 * 1000);
+    const yyyy = nextDate.getFullYear();
+    const mm = String(nextDate.getMonth() + 1).padStart(2, '0');
+    const dd = String(nextDate.getDate()).padStart(2, '0');
+    const hh = String(nextDate.getHours()).padStart(2, '0');
+    const mi = String(nextDate.getMinutes()).padStart(2, '0');
+    const nextIso = `${yyyy}-${mm}-${dd}T${hh}:${mi}`;
+    const nextDisplay = `${yyyy}年${mm}月${dd}日 ${hh}:${mi} 前`;
+    try {
+      const updated = await updateTask(activeTask.id, adminPasscode.trim(), {
+        deadlineAt: nextIso,
+        notice: { ...activeTask.notice, deadline: nextDisplay },
+      });
+      setActiveTask(updated);
+      setDeadlineAt(nextIso);
+      setNotice(updated.notice);
+      setStatusNote(`已将该任务截止时间顺延至 ${nextDisplay}，同学端已同步解冻`);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : '延期失败');
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F7F8FA] text-slate-900 flex flex-col">
       {/* 极简毛玻璃顶部导航（macOS / iOS 风格） */}
@@ -1165,6 +1404,31 @@ export const AdminStudioPage: React.FC = () => {
         {/* ==================== STEP 1：创建通知 ==================== */}
         {step === 1 && (
           <div key="step-1" className="apple-step-enter max-w-3xl mx-auto space-y-6">
+            {/* 自动草稿恢复提示 */}
+            {hasRecoverableDraft && !rawText.trim() && (
+              <div className="bg-amber-50/90 border border-amber-200/80 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-amber-900 font-medium">
+                  检测到上次未发布的本地草稿，是否继续编辑？
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleRestoreDraft}
+                    className="px-3 py-1 rounded-xl bg-slate-900 text-white font-semibold cursor-pointer"
+                  >
+                    恢复草稿
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearDraft}
+                    className="px-2.5 py-1 rounded-xl text-amber-800 hover:bg-amber-100 cursor-pointer"
+                  >
+                    忽略
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* 已有发布记录快捷入口 */}
             {taskList.length > 0 && (
               <div className="bg-white rounded-2xl border border-slate-200/80 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
@@ -1229,15 +1493,18 @@ export const AdminStudioPage: React.FC = () => {
               )}
 
               <div>
-                <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                  你想发起什么？
+                <div className="text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+                  校园通知与任务收集工作台
+                </div>
+                <h1 className="text-xl font-bold tracking-tight text-slate-900 mt-0.5">
+                  粘贴群通知，一站完成识别、填报、催交与汇总
                 </h1>
                 <p className="text-xs text-slate-500 mt-1">
-                  选好功能，或直接从微信 / 电脑把 PDF、Word (.docx/.doc)、Excel、图片拖进页面（支持一次拖多个文件或 Ctrl+V 粘贴）。
+                  先选下方任务类型；也可直接把微信里的 PDF、Word (.docx/.doc)、Excel、图片拖进页面（支持多文件同拖或 Ctrl+V 粘贴）。
                 </p>
               </div>
 
-              {/* 6 大场景极简选择器 */}
+              {/* 6 大场景极简选择器（清晰定位：任务模式选择） */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
                 {[
                   { id: 'info' as CollectionMode, label: '发通知/填表', icon: FileSpreadsheet },
@@ -1245,7 +1512,7 @@ export const AdminStudioPage: React.FC = () => {
                   { id: 'vote' as CollectionMode, label: '发起投票', icon: Vote },
                   { id: 'schedule' as CollectionMode, label: '群约时间', icon: Calendar },
                   { id: 'images' as CollectionMode, label: '收图片/照片', icon: ImageIcon },
-                  { id: 'word' as CollectionMode, label: 'Word 文档', icon: FileText },
+                  { id: 'word' as CollectionMode, label: 'Word 表格', icon: FileText },
                 ].map((m) => {
                   const Icon = m.icon;
                   const active =
@@ -1255,43 +1522,7 @@ export const AdminStudioPage: React.FC = () => {
                     <button
                       key={m.id}
                       type="button"
-                      onClick={() => {
-                        setCollectionMode(m.id);
-                        if (m.id === 'images') {
-                          setSourceFileName('');
-                          setFields(buildFieldsForMode('images', notice));
-                        } else if (m.id === 'vote') {
-                          setSourceFileName('');
-                          if (!notice.title || notice.title === '重要通知速览') {
-                            setNotice((prev) => ({
-                              ...prev,
-                              title: '班级投票',
-                              subtitle: '可在下一步自由设置匿名/实名、是否查谁没投',
-                              scopeSummary: '请在截止时间前完成投票。',
-                            }));
-                          }
-                        } else if (m.id === 'chain') {
-                          setSourceFileName('');
-                          if (!notice.title || notice.title === '重要通知速览') {
-                            setNotice((prev) => ({
-                              ...prev,
-                              title: '群接龙统计',
-                              subtitle: '免手改格式 · 自动编号 · 实时查谁没接',
-                              scopeSummary: '请按要求填写姓名并参与接龙。',
-                            }));
-                          }
-                        } else if (m.id === 'schedule') {
-                          setSourceFileName('');
-                          if (!notice.title || notice.title === '重要通知速览') {
-                            setNotice((prev) => ({
-                              ...prev,
-                              title: '班级活动 / 班会时间协调',
-                              subtitle: '勾选你有空的时段 · 系统自动算出最多人有空的黄金时间',
-                              scopeSummary: '请勾选你方便参加的所有时段（可多选）。',
-                            }));
-                          }
-                        }
-                      }}
+                      onClick={() => handleSelectMode(m.id)}
                       className={`apple-tap py-3 px-2.5 rounded-2xl border text-xs font-semibold flex flex-col items-center justify-center gap-1.5 cursor-pointer ${
                         active
                           ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
@@ -1314,10 +1545,16 @@ export const AdminStudioPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
+                        setCollectionMode('info');
+                        setSourceFileName('');
+                        setImportedFiles([]);
+                        setTemplateXlsxBase64('');
                         setRawText(PRESET_NOTICES[0].rawText);
                         setNotice(PRESET_NOTICES[0]);
                         setLastParsedRaw(PRESET_NOTICES[0].rawText);
-                        setFields(buildFieldsForMode('excel', PRESET_NOTICES[0]));
+                        setDeadlineAt(getPresetDeadlineAt(PRESET_NOTICES[0].id));
+                        setFields(buildFieldsForMode('info', PRESET_NOTICES[0]));
+                        setStatusNote('已填入示例通知与对应截止时间，仅保留原文明确要求的 6 项字段');
                       }}
                       className="text-slate-600 hover:text-slate-900 underline cursor-pointer"
                     >
@@ -1337,11 +1574,12 @@ export const AdminStudioPage: React.FC = () => {
                 />
               </div>
 
-              {/* 简洁的附件/收图条 */}
+              {/* 纯净的材料导入条（与上方任务模式清晰分离，不再重复放置模式按钮） */}
               <div className="flex flex-wrap items-center gap-2.5 pt-2">
-                <label className="px-4 py-2.5 rounded-xl border border-slate-200 hover:border-slate-400 bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-2 transition cursor-pointer">
+                <span className="text-[11px] font-medium text-slate-400 mr-0.5">导入已有材料：</span>
+                <label className="px-3.5 py-2 rounded-xl border border-slate-200 hover:border-slate-400 bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-2 transition cursor-pointer">
                   <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-                  上传 Excel 表格
+                  导入 Excel 表格
                   <input
                     type="file"
                     multiple
@@ -1351,9 +1589,9 @@ export const AdminStudioPage: React.FC = () => {
                   />
                 </label>
 
-                <label className="px-4 py-2.5 rounded-xl border border-slate-200 hover:border-slate-400 bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-2 transition cursor-pointer">
+                <label className="px-3.5 py-2 rounded-xl border border-slate-200 hover:border-slate-400 bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-2 transition cursor-pointer">
                   <FileText className="w-4 h-4 text-blue-600" />
-                  上传 Word (.docx/.doc)
+                  导入 Word (.docx/.doc)
                   <input
                     type="file"
                     multiple
@@ -1363,9 +1601,9 @@ export const AdminStudioPage: React.FC = () => {
                   />
                 </label>
 
-                <label className="px-4 py-2.5 rounded-xl border border-slate-200 hover:border-slate-400 bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-2 transition cursor-pointer">
+                <label className="px-3.5 py-2 rounded-xl border border-slate-200 hover:border-slate-400 bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-2 transition cursor-pointer">
                   <FileText className="w-4 h-4 text-rose-600" />
-                  上传 PDF 通知
+                  导入 PDF 通知
                   <input
                     type="file"
                     multiple
@@ -1374,49 +1612,6 @@ export const AdminStudioPage: React.FC = () => {
                     className="hidden"
                   />
                 </label>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCollectionMode('images');
-                    setSourceFileName('');
-                    setFields(buildFieldsForMode('images', notice));
-                    setStatusNote('已切换为「收集图片/照片」模式');
-                  }}
-                  className={`apple-tap px-4 py-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer ${
-                    collectionMode === 'images'
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-200 hover:border-slate-400 bg-white text-slate-700'
-                  }`}
-                >
-                  <ImageIcon className="w-4 h-4" />
-                  专项收图片
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCollectionMode('vote');
-                    setSourceFileName('');
-                    if (!notice.title || notice.title === '重要通知速览') {
-                      setNotice((prev) => ({
-                        ...prev,
-                        title: '班级匿名投票',
-                        subtitle: '实名核验投票资格 · 选票内容绝对匿名',
-                        scopeSummary: '每人限投 1 票，系统物理隔离选民名单与选票箱，无人可查看你的具体选择。',
-                      }));
-                    }
-                    setStatusNote('已切换为「匿名投票」模式：支持导入选民名单、一人一票、投票内容绝对匿名');
-                  }}
-                  className={`apple-tap px-4 py-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer ${
-                    collectionMode === 'vote'
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-200 hover:border-slate-400 bg-white text-slate-700'
-                  }`}
-                >
-                  <Vote className="w-4 h-4" />
-                  发起匿名投票
-                </button>
 
                 {(importedFiles.length > 0 ? importedFiles : sourceFileName ? [sourceFileName] : []).map(
                   (fname) => (
@@ -1513,7 +1708,7 @@ export const AdminStudioPage: React.FC = () => {
         {/* ==================== STEP 2：核对重点与填报项 ==================== */}
         {step === 2 && (
           <div key="step-2" className="apple-step-enter space-y-6">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => setStep(1)}
@@ -1521,13 +1716,47 @@ export const AdminStudioPage: React.FC = () => {
               >
                 <ArrowLeft className="w-3.5 h-3.5" /> 返回上一步
               </button>
-              <span className="text-xs text-slate-400">确认无误后设口令发布，同学只能只读填报</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPhonePreview(true)}
+                  className="apple-tap px-3.5 py-1.5 rounded-xl border border-slate-200 hover:border-slate-400 bg-white text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Smartphone className="w-3.5 h-3.5" /> 以同学身份预览（手机视角）
+                </button>
+              </div>
             </div>
 
+            {deadlineWarningExpired && (
+              <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2.5">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                <span>
+                  <b>截止时间已过期提醒：</b>当前设置的截止时间早于现在，发布后同学将无法提交。请在下方修改为未来的完整年月日时分。
+                </span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* 左侧：通知重点 */}
+              {/* 左侧：通知重点 + 原文对照 */}
               <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200/80 p-6 shadow-[0_2px_12px_rgba(0,0,0,0.02)] space-y-5 h-fit">
-                <h2 className="text-sm font-bold text-slate-900">给同学看的通知重点</h2>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-bold text-slate-900">给同学看的通知重点</h2>
+                  {rawText.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setShowRawCompare((v) => !v)}
+                      className="text-[11px] font-medium text-slate-500 hover:text-slate-900 underline cursor-pointer"
+                    >
+                      {showRawCompare ? '收起原文对照' : '查看原文对照'}
+                    </button>
+                  )}
+                </div>
+
+                {showRawCompare && rawText.trim() && (
+                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 max-h-48 overflow-y-auto text-[11px] leading-relaxed text-slate-600 whitespace-pre-wrap">
+                    {rawText}
+                  </div>
+                )}
 
                 <div className="space-y-3.5 text-xs">
                   <div>
@@ -1540,10 +1769,13 @@ export const AdminStudioPage: React.FC = () => {
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-500 mb-1">截止时间</label>
+                      <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                        展示截止时间
+                      </label>
                       <input
                         value={notice.deadline}
                         onChange={(e) => setNotice({ ...notice, deadline: e.target.value })}
+                        placeholder="如：2026年12月27日 14:00 前"
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white font-semibold text-rose-600 focus:outline-none focus:border-slate-400"
                       />
                     </div>
@@ -1555,6 +1787,38 @@ export const AdminStudioPage: React.FC = () => {
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-slate-400"
                       />
                     </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                      精确自动锁单时间（完整年月日时分，选完自动同步上方展示）
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={deadlineAt}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDeadlineAt(val);
+                        if (val) {
+                          const d = new Date(val);
+                          if (!isNaN(d.getTime())) {
+                            const yyyy = d.getFullYear();
+                            const mm = String(d.getMonth() + 1).padStart(2, '0');
+                            const dd = String(d.getDate()).padStart(2, '0');
+                            const hh = String(d.getHours()).padStart(2, '0');
+                            const mi = String(d.getMinutes()).padStart(2, '0');
+                            setNotice((prev) => ({
+                              ...prev,
+                              deadline: `${yyyy}年${mm}月${dd}日 ${hh}:${mi} 前`,
+                            }));
+                          }
+                        }
+                      }}
+                      className={`w-full px-3 py-2 rounded-xl border bg-slate-50/50 focus:bg-white text-xs focus:outline-none ${
+                        deadlineWarningExpired
+                          ? 'border-rose-400 text-rose-700'
+                          : 'border-slate-200 text-slate-700'
+                      }`}
+                    />
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-slate-500 mb-1">
@@ -2086,16 +2350,34 @@ export const AdminStudioPage: React.FC = () => {
                 ) : (
                 <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-[0_2px_12px_rgba(0,0,0,0.02)] space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-bold text-slate-900">
-                      同学需要填写的项 ({fields.length})
-                    </h2>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-sm font-bold text-slate-900">
+                        同学需要填写的项 ({fields.length})
+                      </h2>
+                      {fieldUndoStack.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleUndoFields}
+                          className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                          title="撤销上一步字段修改"
+                        >
+                          <Undo2 className="w-3 h-3" /> 撤销
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() =>
-                          setFields((prev) => [
+                          updateFieldsWithUndo((prev) => [
                             ...prev,
-                            { id: `f_${Date.now()}`, label: '新填写项', type: 'text', required: true },
+                            {
+                              id: `f_${Date.now()}`,
+                              label: '新填写项',
+                              type: 'text',
+                              required: true,
+                              source: 'manual',
+                            },
                           ])
                         }
                         className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
@@ -2105,9 +2387,15 @@ export const AdminStudioPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() =>
-                          setFields((prev) => [
+                          updateFieldsWithUndo((prev) => [
                             ...prev,
-                            { id: `img_${Date.now()}`, label: '图片/照片上传', type: 'image', required: true },
+                            {
+                              id: `img_${Date.now()}`,
+                              label: '图片/照片上传',
+                              type: 'image',
+                              required: true,
+                              source: 'manual',
+                            },
                           ])
                         }
                         className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
@@ -2117,9 +2405,15 @@ export const AdminStudioPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() =>
-                          setFields((prev) => [
+                          updateFieldsWithUndo((prev) => [
                             ...prev,
-                            { id: `file_${Date.now()}`, label: '附件上传 (PDF/Word)', type: 'file', required: true },
+                            {
+                              id: `file_${Date.now()}`,
+                              label: '附件上传 (PDF/Word)',
+                              type: 'file',
+                              required: true,
+                              source: 'manual',
+                            },
                           ])
                         }
                         className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
@@ -2129,9 +2423,15 @@ export const AdminStudioPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() =>
-                          setFields((prev) => [
+                          updateFieldsWithUndo((prev) => [
                             ...prev,
-                            { id: `sig_${Date.now()}`, label: '手写签名', type: 'signature', required: true },
+                            {
+                              id: `sig_${Date.now()}`,
+                              label: '手写签名',
+                              type: 'signature',
+                              required: true,
+                              source: 'manual',
+                            },
                           ])
                         }
                         className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
@@ -2141,14 +2441,38 @@ export const AdminStudioPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                  <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
                     {fields.map((f, idx) => (
                       <div
                         key={f.id}
-                        className="p-3 rounded-2xl bg-slate-50/70 border border-slate-200/70 space-y-2 text-xs"
+                        draggable
+                        onDragStart={() => setDragFieldIdx(idx)}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={() => {
+                          if (dragFieldIdx === null || dragFieldIdx === idx) return;
+                          updateFieldsWithUndo((prev) => {
+                            const next = [...prev];
+                            const [moved] = next.splice(dragFieldIdx, 1);
+                            next.splice(idx, 0, moved);
+                            return next;
+                          });
+                          setDragFieldIdx(null);
+                        }}
+                        onDragEnd={() => setDragFieldIdx(null)}
+                        className={`p-3 rounded-2xl bg-slate-50/70 border space-y-2 text-xs transition ${
+                          dragFieldIdx === idx
+                            ? 'border-slate-900 opacity-60'
+                            : 'border-slate-200/70'
+                        }`}
                       >
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-slate-400 font-mono w-5">{idx + 1}</span>
+                          <span
+                            className="text-slate-300 hover:text-slate-600 cursor-grab active:cursor-grabbing"
+                            title="按住拖动调整顺序"
+                          >
+                            <GripVertical className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="text-slate-400 font-mono w-4">{idx + 1}</span>
                           <input
                             value={f.label}
                             onChange={(e) =>
@@ -2156,19 +2480,42 @@ export const AdminStudioPage: React.FC = () => {
                                 prev.map((x) => (x.id === f.id ? { ...x, label: e.target.value } : x))
                               )
                             }
-                            className="flex-1 min-w-[120px] px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-semibold text-slate-900"
+                            className="flex-1 min-w-[110px] px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white font-semibold text-slate-900"
                           />
+                          {f.source === 'explicit' && (
+                            <span
+                              title={f.sourceEvidence || '原文明确要求'}
+                              className="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-semibold shrink-0"
+                            >
+                              原文要求
+                            </span>
+                          )}
+                          {f.source === 'inferred' && (
+                            <span
+                              title={f.sourceEvidence || '系统推测建议，可按需删除'}
+                              className="px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-semibold shrink-0"
+                            >
+                              系统推测
+                            </span>
+                          )}
+                          {f.source === 'template' && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[10px] font-semibold shrink-0">
+                              表格列
+                            </span>
+                          )}
                           <select
                             value={f.type}
                             onChange={(e) =>
-                              setFields((prev) =>
+                              updateFieldsWithUndo((prev) =>
                                 prev.map((x) =>
                                   x.id === f.id
                                     ? {
                                         ...x,
                                         type: e.target.value as FormFieldType,
                                         options:
-                                          e.target.value === 'select' && (!x.options || x.options.length === 0)
+                                          (e.target.value === 'select' ||
+                                            e.target.value === 'checkbox') &&
+                                          (!x.options || x.options.length === 0)
                                             ? ['选项1', '选项2']
                                             : x.options,
                                       }
@@ -2178,8 +2525,11 @@ export const AdminStudioPage: React.FC = () => {
                             }
                             className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-700"
                           >
-                            <option value="text">文本</option>
+                            <option value="text">单行文本</option>
+                            <option value="textarea">多行文本</option>
+                            <option value="number">数字</option>
                             <option value="select">下拉单选</option>
+                            <option value="checkbox">多选框</option>
                             <option value="semicolon_list">多人分号 ;</option>
                             <option value="phone">手机号</option>
                             <option value="date">日期</option>
@@ -2192,7 +2542,7 @@ export const AdminStudioPage: React.FC = () => {
                               type="checkbox"
                               checked={f.required}
                               onChange={(e) =>
-                                setFields((prev) =>
+                                updateFieldsWithUndo((prev) =>
                                   prev.map((x) =>
                                     x.id === f.id ? { ...x, required: e.target.checked } : x
                                   )
@@ -2203,14 +2553,16 @@ export const AdminStudioPage: React.FC = () => {
                           </label>
                           <button
                             type="button"
-                            onClick={() => setFields((prev) => prev.filter((x) => x.id !== f.id))}
+                            onClick={() =>
+                              updateFieldsWithUndo((prev) => prev.filter((x) => x.id !== f.id))
+                            }
                             className="text-slate-400 hover:text-rose-600 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
 
-                        {f.type === 'select' && (
+                        {(f.type === 'select' || f.type === 'checkbox') && (
                           <div className="pl-7 flex items-center gap-2">
                             <span className="text-[11px] text-slate-500 shrink-0">选项：</span>
                             <input
@@ -2230,9 +2582,36 @@ export const AdminStudioPage: React.FC = () => {
                                   )
                                 )
                               }
-                              placeholder="用顿号隔开，如：一等奖、二等奖、三等奖"
+                              placeholder="用顿号隔开，如：选项A、选项B、选项C"
                               className="flex-1 px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-[11px]"
                             />
+                          </div>
+                        )}
+
+                        {(f.type === 'text' || f.type === 'textarea') && (
+                          <div className="pl-7 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <span>字数上限：</span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={f.maxLength || ''}
+                              onChange={(e) =>
+                                setFields((prev) =>
+                                  prev.map((x) =>
+                                    x.id === f.id
+                                      ? { ...x, maxLength: Math.max(0, Number(e.target.value) || 0) || undefined }
+                                      : x
+                                  )
+                                )
+                              }
+                              placeholder="不限"
+                              className="w-20 px-2 py-0.5 rounded-lg border border-slate-200 bg-white text-[11px]"
+                            />
+                            {f.sourceEvidence && (
+                              <span className="text-[10px] text-slate-400 truncate max-w-[260px]">
+                                依据：{f.sourceEvidence}
+                              </span>
+                            )}
                           </div>
                         )}
 
@@ -2437,6 +2816,13 @@ export const AdminStudioPage: React.FC = () => {
                   </div>
                   <button
                     type="button"
+                    onClick={() => setShowPhonePreview(true)}
+                    className="apple-tap px-4 py-2.5 rounded-xl border border-slate-200 hover:border-slate-400 bg-white text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Smartphone className="w-3.5 h-3.5" /> 手机预览
+                  </button>
+                  <button
+                    type="button"
                     onClick={handlePublishOrUpdate}
                     disabled={publishing}
                     className="px-6 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold inline-flex items-center gap-2 transition disabled:opacity-50 cursor-pointer"
@@ -2549,6 +2935,13 @@ export const AdminStudioPage: React.FC = () => {
                     {copiedMemo ? '已复制备忘' : `任务号 ${activeTask.id}`}
                   </button>
                   <button
+                    onClick={handleExtendDeadline24h}
+                    className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                    title="直接将截止时间顺延 24 小时"
+                  >
+                    <Clock className="w-3.5 h-3.5" /> 延期 +24h
+                  </button>
+                  <button
                     onClick={() => setStep(2)}
                     className="px-3.5 py-2 rounded-xl text-slate-500 hover:text-slate-900 text-xs font-medium cursor-pointer"
                   >
@@ -2626,20 +3019,90 @@ export const AdminStudioPage: React.FC = () => {
                       style={{ width: `${livePct}%` }}
                     />
                   </div>
-                  {liveMissing.length === 0 ? (
-                    <div className="text-xs font-medium text-emerald-700">
-                      全班 {liveRoster.length} 位同学已全部提交完成。
-                    </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
+                    <button
+                      type="button"
+                      onClick={() => setRosterTab('missing')}
+                      className={`px-2.5 py-1 rounded-lg cursor-pointer transition ${
+                        rosterTab === 'missing'
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      未交名单 ({liveMissing.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRosterTab('submitted')}
+                      className={`px-2.5 py-1 rounded-lg cursor-pointer transition ${
+                        rosterTab === 'submitted'
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      已交名单 ({liveSubmitted.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRosterTab('anomaly')}
+                      className={`px-2.5 py-1 rounded-lg cursor-pointer transition ${
+                        rosterTab === 'anomaly'
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      异常/待补填 ({anomalySubmissions.length})
+                    </button>
+                  </div>
+
+                  {rosterTab === 'missing' ? (
+                    liveMissing.length === 0 ? (
+                      <div className="text-xs font-medium text-emerald-700">
+                        全班 {liveRoster.length} 位同学已全部提交完成。
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {liveMissing.map((name, i) => (
+                          <span
+                            key={i}
+                            className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-medium"
+                          >
+                            {name}
+                          </span>
+                        ))}
+                      </div>
+                    )
+                  ) : rosterTab === 'submitted' ? (
+                    liveSubmitted.length === 0 ? (
+                      <div className="text-xs text-slate-400">暂无已交人员</div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {liveSubmitted.map((name, i) => (
+                          <span
+                            key={i}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-medium"
+                          >
+                            {name}
+                          </span>
+                        ))}
+                      </div>
+                    )
+                  ) : anomalySubmissions.length === 0 ? (
+                    <div className="text-xs text-emerald-700">当前无缺漏必填项或异常占位符的提交记录。</div>
                   ) : (
                     <div className="flex flex-wrap gap-1.5">
-                      {liveMissing.map((name, i) => (
-                        <span
-                          key={i}
-                          className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-medium"
-                        >
-                          {name}
-                        </span>
-                      ))}
+                      {anomalySubmissions.map((sub, i) => {
+                        const nameF = fields.find((f) => /姓名/.test(f.label));
+                        const who = (nameF && sub.values[nameF.id]) || `第 ${i + 1} 条提交`;
+                        return (
+                          <span
+                            key={sub.id}
+                            className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 text-xs font-medium"
+                          >
+                            {who}（必填项不完整，可在下方表格点击直接修正）
+                          </span>
+                        );
+                      })}
                     </div>
                   )}
                 </>
@@ -3275,6 +3738,48 @@ export const AdminStudioPage: React.FC = () => {
           </div>
         )}
       </main>
+
+      {/* 发布前手机预览（以同学身份实测，不产生正式提交记录） */}
+      {showPhonePreview && (
+        <div className="apple-backdrop-in fixed inset-0 bg-slate-950/55 backdrop-blur-md z-50 flex items-center justify-center p-4">
+          <div className="apple-modal-in flex flex-col items-center gap-3 max-h-[92vh]">
+            <div className="w-[390px] max-w-[94vw] flex items-center justify-between text-white px-2">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <Smartphone className="w-4 h-4" />
+                <span>同学手机视角预览（可亲自试填，不入库）</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPhonePreview(false)}
+                className="p-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="w-[390px] max-w-[94vw] h-[78vh] rounded-[36px] border-[8px] border-slate-900 bg-[#F7F8FA] shadow-2xl overflow-y-auto">
+              <StudentTaskPage
+                taskId="preview"
+                previewTask={{
+                  id: 'preview',
+                  createdAt: new Date().toISOString(),
+                  updatedAt: new Date().toISOString(),
+                  collectionMode,
+                  sourceFileName,
+                  notice: { ...notice, rawText: rawText.trim() || notice.rawText },
+                  fields,
+                  imageNamingRule,
+                  deadlineAt,
+                  maxSubmissions: maxSubmissions > 0 ? maxSubmissions : undefined,
+                  currentCount: 0,
+                  voteConfig: collectionMode === 'vote' ? voteConfig : undefined,
+                  chainConfig: collectionMode === 'chain' ? chainConfig : undefined,
+                  scheduleConfig: collectionMode === 'schedule' ? scheduleConfig : undefined,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 海报/视频弹窗 */}
       {extraModal !== 'none' && (
