@@ -76,10 +76,10 @@ export const WelcomeRitualModal: React.FC<WelcomeRitualModalProps> = ({
   if (!open) return null;
 
   return (
-    <div className="apple-backdrop-in fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xl flex items-center justify-center p-4">
-      <div className="apple-modal-in relative w-full max-w-2xl rounded-[32px] bg-white/95 border border-white/60 shadow-[0_32px_90px_rgba(15,23,42,0.28)] overflow-hidden">
-        {/* 顶部极简栏 */}
-        <div className="px-7 pt-6 pb-2 flex items-center justify-between">
+    <div className="apple-backdrop-in fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xl flex items-center justify-center p-3 sm:p-4">
+      <div className="apple-modal-in relative w-full max-w-2xl max-h-[88vh] max-h-[88dvh] flex flex-col rounded-[28px] sm:rounded-[32px] bg-white/95 border border-white/60 shadow-[0_32px_90px_rgba(15,23,42,0.28)] overflow-hidden">
+        {/* 顶部极简栏（固定不滚出视口） */}
+        <div className="shrink-0 px-5 sm:px-7 pt-5 pb-2.5 flex items-center justify-between border-b border-slate-100/70">
           <div className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.16em] text-slate-400 uppercase">
             <span>WW STUDIO</span>
             <span className="w-1 h-1 rounded-full bg-slate-300" />
@@ -94,8 +94,8 @@ export const WelcomeRitualModal: React.FC<WelcomeRitualModalProps> = ({
           </button>
         </div>
 
-        {/* 3 幕内容区 */}
-        <div className="px-7 sm:px-10 py-6 min-h-[370px] flex flex-col justify-center">
+        {/* 3 幕内容区（手机端可丝滑独立滚动，绝不挤压底部按钮） */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch] px-5 sm:px-10 py-5 sm:py-6 flex flex-col justify-start sm:justify-center">
           {slide === 0 && (
             <div key="s0" className="apple-step-enter text-center space-y-6 py-4">
               <div className="relative inline-flex items-center justify-center">
@@ -233,8 +233,8 @@ export const WelcomeRitualModal: React.FC<WelcomeRitualModalProps> = ({
           )}
         </div>
 
-        {/* 底部指示点与主控按钮 */}
-        <div className="px-7 sm:px-10 py-5 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between gap-4">
+        {/* 底部指示点与主控按钮（始终固定在弹窗底部） */}
+        <div className="shrink-0 px-5 sm:px-10 py-4 sm:py-5 bg-slate-50/90 border-t border-slate-100 flex items-center justify-between gap-4">
           <div className="flex items-center gap-1.5">
             {([0, 1, 2] as const).map((idx) => (
               <button
