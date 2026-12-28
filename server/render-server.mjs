@@ -386,6 +386,7 @@ const server = http.createServer(async (req, res) => {
       const readerName = String(body.readerName || '').trim().slice(0, 40);
       const clientToken = String(body.clientToken || '').trim().slice(0, 64);
       const nextStatus = body.status === 'not_applicable' ? 'not_applicable' : 'read';
+      const forceStatus = Boolean(body.forceStatus);
       if (!readerName && !clientToken) {
         sendJson(res, 400, { ok: false, error: '缺少已读标识' });
         return;
@@ -400,12 +401,13 @@ const server = http.createServer(async (req, res) => {
         taskId,
         id: key,
         name: readerName,
-        status:
-          nextStatus === 'not_applicable'
-            ? 'not_applicable'
-            : idx >= 0 && all[idx].status === 'not_applicable'
-            ? 'not_applicable'
-            : 'read',
+        status: forceStatus
+          ? nextStatus
+          : nextStatus === 'not_applicable'
+          ? 'not_applicable'
+          : idx >= 0 && all[idx].status === 'not_applicable'
+          ? 'not_applicable'
+          : 'read',
         readAt: idx >= 0 ? all[idx].readAt : now,
         lastReadAt: now,
         createdMs: idx >= 0 ? all[idx].createdMs : Date.now(),
@@ -688,6 +690,28 @@ const server = http.createServer(async (req, res) => {
         all.push(record);
       }
       writeJsonFile(SUBMISSIONS_FILE, all);
+
+      // 以最后一次操作为准：一旦正式提交，自动清除此前误点的「无需填报」状态，更新为普通已读
+      const submitNameField = (task.fields || []).find((f) => /姓名/.test(f.label));
+      const submitName = submitNameField ? String(record.values?.[submitNameField.id] || '').trim() : '';
+      if (submitName) {
+        const allR = readJsonFile(READS_FILE);
+        const rKey = hashPasscode(`${taskId}:n:${submitName.toLowerCase()}`);
+        const rIdx = allR.findIndex((r) => r.taskId === taskId && r.id === rKey);
+        const nowStr = new Date().toLocaleString('zh-CN', { hour12: false });
+        const nextRec = {
+          taskId,
+          id: rKey,
+          name: submitName,
+          status: 'read',
+          readAt: rIdx >= 0 ? allR[rIdx].readAt : nowStr,
+          lastReadAt: nowStr,
+          createdMs: rIdx >= 0 ? allR[rIdx].createdMs : Date.now(),
+        };
+        if (rIdx >= 0) allR[rIdx] = nextRec;
+        else allR.push(nextRec);
+        writeJsonFile(READS_FILE, allR);
+      }
       sendJson(res, 200, {
         ok: true,
         updated: existingIdx !== -1,

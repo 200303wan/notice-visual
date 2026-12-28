@@ -492,6 +492,21 @@ export default async (req: Request, context: Context) => {
         createdMs: existing ? existing.createdMs : Date.now(),
       };
       await subsStore().setJSON(`${taskId}/${subId}`, record);
+      // 以最后一次操作为准：一旦正式提交表单，自动将已读状态更新为普通 'read'（清除此前误点的 'not_applicable'）
+      const submitNameField = (task.fields || []).find((f: any) => /姓名/.test(f.label));
+      const submitName = submitNameField ? String(record.values?.[submitNameField.id] || '').trim() : '';
+      if (submitName) {
+        const rKey = hashPasscode(`${taskId}:n:${submitName.toLowerCase()}`);
+        const prevRead = (await readsStore().get(`${taskId}/${rKey}`, { type: 'json' })) as Task | null;
+        await readsStore().setJSON(`${taskId}/${rKey}`, {
+          id: rKey,
+          name: submitName,
+          status: 'read',
+          readAt: prevRead?.readAt || nowText(),
+          lastReadAt: nowText(),
+          createdMs: prevRead?.createdMs || Date.now(),
+        });
+      }
       if (task.webhookUrl) {
         const who = Object.values(record.values).filter(Boolean).slice(0, 2).join(' / ') || '有同学';
         context.waitUntil(
@@ -872,6 +887,7 @@ export default async (req: Request, context: Context) => {
       const readerName = String(body.readerName || '').trim().slice(0, 40);
       const clientToken = String(body.clientToken || '').trim().slice(0, 64);
       const nextStatus = body.status === 'not_applicable' ? 'not_applicable' : 'read';
+      const forceStatus = Boolean(body.forceStatus);
       if (!readerName && !clientToken) {
         return json({ ok: false, error: '缺少已读标识' }, 400);
       }
@@ -882,12 +898,13 @@ export default async (req: Request, context: Context) => {
       const receipt = {
         id: key,
         name: readerName,
-        status:
-          nextStatus === 'not_applicable'
-            ? 'not_applicable'
-            : existing?.status === 'not_applicable'
-            ? 'not_applicable'
-            : 'read',
+        status: forceStatus
+          ? nextStatus
+          : nextStatus === 'not_applicable'
+          ? 'not_applicable'
+          : existing?.status === 'not_applicable'
+          ? 'not_applicable'
+          : 'read',
         readAt: existing?.readAt || nowText(),
         lastReadAt: nowText(),
         createdMs: existing?.createdMs || Date.now(),

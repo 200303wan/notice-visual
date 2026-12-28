@@ -438,6 +438,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
         readerName: name,
         clientToken: getDeviceToken(),
         status: 'not_applicable',
+        forceStatus: true,
       });
       setReadConfirmedName(name);
       setNotApplicableReported(true);
@@ -1050,7 +1051,24 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        onClick={() => setAnswers((p) => ({ ...p, [c.id]: true }))}
+                        onClick={() => {
+                          const nextAnswers = { ...answers, [c.id]: true };
+                          setAnswers(nextAnswers);
+                          // 若此前误点过「不符合」，改回「符合」后若所有已选项都不再为 false，立刻清除「无需填报」状态
+                          const stillFailed = notice.conditions.some((item) => nextAnswers[item.id] === false);
+                          if (!stillFailed && notApplicableReported) {
+                            setNotApplicableReported(false);
+                            const known = (verifiedName || readConfirmedName || readerNameInput).trim();
+                            if (known && !isPreview && task) {
+                              reportPublicRead(task.id, {
+                                readerName: known,
+                                clientToken: getDeviceToken(),
+                                status: 'read',
+                                forceStatus: true,
+                              });
+                            }
+                          }
+                        }}
                         className={`flex-1 py-2 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition cursor-pointer ${
                           val === true
                             ? 'bg-slate-900 border-slate-900 text-white'
