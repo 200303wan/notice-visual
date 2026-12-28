@@ -286,7 +286,7 @@ export const AdminStudioPage: React.FC = () => {
   const [fieldUndoStack, setFieldUndoStack] = useState<FormField[][]>([]);
   const [dragFieldIdx, setDragFieldIdx] = useState<number | null>(null);
   const [rosterTab, setRosterTab] = useState<
-    'missing' | 'unread' | 'read_not_sub' | 'read' | 'submitted' | 'anomaly'
+    'missing' | 'unread' | 'read_not_sub' | 'not_applicable' | 'read' | 'submitted' | 'anomaly'
   >('missing');
   const [readReceipts, setReadReceipts] = useState<ReadReceipt[]>([]);
   const [totalViews, setTotalViews] = useState<number>(0);
@@ -1387,18 +1387,33 @@ export const AdminStudioPage: React.FC = () => {
           .map((s) => Object.values(s.values).join(' '))
           .join(' ')
           .toLowerCase();
-  const liveSubmitted = liveRoster.filter((n) => subPool.includes(n.toLowerCase()));
-  const liveMissing = liveRoster.filter((n) => !subPool.includes(n.toLowerCase()));
-  const livePct =
-    liveRoster.length > 0 ? Math.round((liveSubmitted.length / liveRoster.length) * 100) : 0;
-
-  // 三态已读雷达：已提交自动视为已读，精准区分「已读」「已读未交」「未读」
+  // 三态已读雷达：已提交自动视为已读；资格自查点「不符合」的同学自动归入「已读·无需填报」，不再误催交！
   const readPool = `${readReceipts.map((r) => r.name).join(' ')} ${subPool}`.toLowerCase();
+  const notApplicablePool = readReceipts
+    .filter((r) => r.status === 'not_applicable')
+    .map((r) => r.name)
+    .join(' ')
+    .toLowerCase();
+
+  const liveSubmitted = liveRoster.filter((n) => subPool.includes(n.toLowerCase()));
+  const liveNotApplicable = liveRoster.filter(
+    (n) => notApplicablePool.includes(n.toLowerCase()) && !subPool.includes(n.toLowerCase())
+  );
+  const liveMissing = liveRoster.filter(
+    (n) => !subPool.includes(n.toLowerCase()) && !notApplicablePool.includes(n.toLowerCase())
+  );
   const liveRead = liveRoster.filter((n) => readPool.includes(n.toLowerCase()));
   const liveUnread = liveRoster.filter((n) => !readPool.includes(n.toLowerCase()));
   const liveReadNotSub = liveRoster.filter(
-    (n) => readPool.includes(n.toLowerCase()) && !subPool.includes(n.toLowerCase())
+    (n) =>
+      readPool.includes(n.toLowerCase()) &&
+      !subPool.includes(n.toLowerCase()) &&
+      !notApplicablePool.includes(n.toLowerCase())
   );
+  const livePct =
+    liveRoster.length > 0
+      ? Math.round(((liveSubmitted.length + liveNotApplicable.length) / liveRoster.length) * 100)
+      : 0;
   const readTimeByName = (name: string) => {
     const found = readReceipts.find((r) => r.name.toLowerCase() === name.toLowerCase());
     if (!found?.readAt) return '';
@@ -3270,9 +3285,13 @@ export const AdminStudioPage: React.FC = () => {
                   {liveRoster.length > 0 ? (
                     <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
                       <span className="text-slate-500">应交 {liveRoster.length}</span>
-                      <span className="text-emerald-700">已交 {liveSubmitted.length} ({livePct}%)</span>
+                      <span className="text-emerald-700">已交 {liveSubmitted.length}</span>
+                      {liveNotApplicable.length > 0 && (
+                        <span className="text-teal-700">无需填报 {liveNotApplicable.length}</span>
+                      )}
                       <span className="text-sky-700">已读 {liveRead.length}</span>
                       <span className="text-rose-600 font-semibold">未读 {liveUnread.length}</span>
+                      <span className="text-slate-500">({livePct}%)</span>
                       {totalViews > 0 && (
                         <span className="text-slate-400">· 累计浏览 {totalViews} 人次</span>
                       )}
@@ -3406,6 +3425,17 @@ export const AdminStudioPage: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      onClick={() => setRosterTab('not_applicable')}
+                      className={`px-2.5 py-1 rounded-lg cursor-pointer transition ${
+                        rosterTab === 'not_applicable'
+                          ? 'bg-teal-600 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      无需填报 ({liveNotApplicable.length})
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setRosterTab('read')}
                       className={`px-2.5 py-1 rounded-lg cursor-pointer transition ${
                         rosterTab === 'read'
@@ -3470,6 +3500,27 @@ export const AdminStudioPage: React.FC = () => {
                             >
                               {name}
                               {t && <span className="text-[10px] text-amber-600/80 ml-1">{t}已读</span>}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )
+                  ) : rosterTab === 'not_applicable' ? (
+                    liveNotApplicable.length === 0 ? (
+                      <div className="text-xs text-slate-400">暂无标记「不符合条件·无需填报」的同学</div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {liveNotApplicable.map((name, i) => {
+                          const t = readTimeByName(name);
+                          return (
+                            <span
+                              key={i}
+                              className="px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800 text-xs font-medium"
+                            >
+                              {name}
+                              <span className="text-[10px] text-teal-600/80 ml-1">
+                                {t ? `${t} 已读·无需填` : '已读·无需填'}
+                              </span>
                             </span>
                           );
                         })}

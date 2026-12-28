@@ -522,10 +522,10 @@ export async function deleteAdminScheduleItem(
   if (!res.ok || !data.ok) throw new Error(data.error || '删除失败');
 }
 
-/** 同学端：静默上报已读或一键确认已读（支持离线优雅降级） */
+/** 同学端：静默上报已读或一键确认已读（支持 status: 'not_applicable' 标记无需填报） */
 export async function reportPublicRead(
   taskId: string,
-  params: { readerName?: string; clientToken?: string }
+  params: { readerName?: string; clientToken?: string; status?: 'read' | 'not_applicable' }
 ): Promise<{ ok: boolean; receipt?: ReadReceipt }> {
   try {
     const res = await fetch(`/api/public/tasks/${encodeURIComponent(taskId)}/read`, {

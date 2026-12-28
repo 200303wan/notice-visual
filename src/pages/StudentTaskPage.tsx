@@ -212,6 +212,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
   const [readerNameInput, setReaderNameInput] = useState('');
   const [readConfirmedName, setReadConfirmedName] = useState('');
   const [readSaving, setReadSaving] = useState(false);
+  const [notApplicableReported, setNotApplicableReported] = useState(false);
 
   // 严格身份核验与一机一人锁状态
   const [verifiedName, setVerifiedName] = useState('');
@@ -419,6 +420,35 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
       setGateError(err instanceof Error ? err.message : '核验失败，请稍后重试');
     } finally {
       setGateLoading(false);
+    }
+  };
+
+  const handleConfirmNotApplicable = async (explicitName?: string) => {
+    if (!task) return;
+    const name = (explicitName || verifiedName || readConfirmedName || readerNameInput).trim();
+    if (!name) return;
+    if (isPreview) {
+      setReadConfirmedName(name);
+      setNotApplicableReported(true);
+      return;
+    }
+    setReadSaving(true);
+    try {
+      await reportPublicRead(task.id, {
+        readerName: name,
+        clientToken: getDeviceToken(),
+        status: 'not_applicable',
+      });
+      setReadConfirmedName(name);
+      setNotApplicableReported(true);
+      try {
+        const cur = loadStudentProfile();
+        localStorage.setItem(STUDENT_PROFILE_KEY, JSON.stringify({ ...cur, name }));
+      } catch {
+        // ignore
+      }
+    } finally {
+      setReadSaving(false);
     }
   };
 
@@ -1031,7 +1061,11 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                       </button>
                       <button
                         type="button"
-                        onClick={() => setAnswers((p) => ({ ...p, [c.id]: false }))}
+                        onClick={() => {
+                          setAnswers((p) => ({ ...p, [c.id]: false }));
+                          const known = (verifiedName || readConfirmedName || readerNameInput).trim();
+                          if (known) handleConfirmNotApplicable(known);
+                        }}
                         className={`flex-1 py-2 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition cursor-pointer ${
                           val === false
                             ? 'bg-rose-600 border-rose-600 text-white'
@@ -1047,8 +1081,39 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
             </div>
 
             {hasFailedEligibility && (
-              <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
-                你不符合本次统计范围，无需填写，直接关闭页面即可。
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5 text-xs">
+                <div className="font-semibold text-slate-800">
+                  你不符合本次统计范围，无需填写表格。
+                </div>
+                {notApplicableReported ? (
+                  <div className="text-emerald-700 font-medium flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    已自动回执发起人：{readConfirmedName} 已读（无需填报），不会被重复催交，现在可以直接关闭页面。
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleConfirmNotApplicable();
+                    }}
+                    className="flex items-center gap-2 bg-white border border-slate-200 p-1.5 pl-3 rounded-xl"
+                  >
+                    <input
+                      type="text"
+                      value={readerNameInput}
+                      onChange={(e) => setReaderNameInput(e.target.value)}
+                      placeholder="输入姓名点确认已读，避免被班长误催交"
+                      className="flex-1 min-w-0 text-xs text-slate-800 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={readSaving || !readerNameInput.trim()}
+                      className="apple-tap px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-semibold shrink-0 disabled:opacity-35 cursor-pointer"
+                    >
+                      {readSaving ? '回执中...' : '确认已读（无需填报）'}
+                    </button>
+                  </form>
+                )}
               </div>
             )}
           </section>

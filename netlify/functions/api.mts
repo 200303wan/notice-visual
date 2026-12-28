@@ -871,6 +871,7 @@ export default async (req: Request, context: Context) => {
       const body = await req.json().catch(() => ({}));
       const readerName = String(body.readerName || '').trim().slice(0, 40);
       const clientToken = String(body.clientToken || '').trim().slice(0, 64);
+      const nextStatus = body.status === 'not_applicable' ? 'not_applicable' : 'read';
       if (!readerName && !clientToken) {
         return json({ ok: false, error: '缺少已读标识' }, 400);
       }
@@ -881,6 +882,12 @@ export default async (req: Request, context: Context) => {
       const receipt = {
         id: key,
         name: readerName,
+        status:
+          nextStatus === 'not_applicable'
+            ? 'not_applicable'
+            : existing?.status === 'not_applicable'
+            ? 'not_applicable'
+            : 'read',
         readAt: existing?.readAt || nowText(),
         lastReadAt: nowText(),
         createdMs: existing?.createdMs || Date.now(),
@@ -906,7 +913,13 @@ export default async (req: Request, context: Context) => {
       all.sort((a, b) => (a.createdMs || 0) - (b.createdMs || 0));
       const named = all
         .filter((r) => Boolean(r.name))
-        .map((r) => ({ id: r.id, name: r.name, readAt: r.readAt, createdMs: r.createdMs }));
+        .map((r) => ({
+          id: r.id,
+          name: r.name,
+          readAt: r.readAt,
+          createdMs: r.createdMs,
+          status: r.status === 'not_applicable' ? 'not_applicable' : 'read',
+        }));
       return json({ ok: true, reads: named, totalViews: all.length });
     }
 

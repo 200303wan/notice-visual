@@ -111,6 +111,8 @@ export interface ReadReceipt {
   name: string;
   readAt: string;
   createdMs?: number;
+  /** 'read' 普通已读 | 'not_applicable' 已读且确认不符合条件、无需填报 */
+  status?: 'read' | 'not_applicable';
 }
 
 /** 一机一人设备绑定记录 */

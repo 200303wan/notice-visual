@@ -385,6 +385,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const readerName = String(body.readerName || '').trim().slice(0, 40);
       const clientToken = String(body.clientToken || '').trim().slice(0, 64);
+      const nextStatus = body.status === 'not_applicable' ? 'not_applicable' : 'read';
       if (!readerName && !clientToken) {
         sendJson(res, 400, { ok: false, error: '缺少已读标识' });
         return;
@@ -399,6 +400,12 @@ const server = http.createServer(async (req, res) => {
         taskId,
         id: key,
         name: readerName,
+        status:
+          nextStatus === 'not_applicable'
+            ? 'not_applicable'
+            : idx >= 0 && all[idx].status === 'not_applicable'
+            ? 'not_applicable'
+            : 'read',
         readAt: idx >= 0 ? all[idx].readAt : now,
         lastReadAt: now,
         createdMs: idx >= 0 ? all[idx].createdMs : Date.now(),
@@ -432,7 +439,13 @@ const server = http.createServer(async (req, res) => {
       .sort((a, b) => (a.createdMs || 0) - (b.createdMs || 0));
     const reads = all
       .filter((r) => Boolean(r.name))
-      .map((r) => ({ id: r.id, name: r.name, readAt: r.readAt, createdMs: r.createdMs }));
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        readAt: r.readAt,
+        createdMs: r.createdMs,
+        status: r.status === 'not_applicable' ? 'not_applicable' : 'read',
+      }));
     sendJson(res, 200, { ok: true, reads, totalViews: all.length });
     return;
   }
