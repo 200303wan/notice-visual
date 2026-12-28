@@ -389,20 +389,29 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
         }
       }
 
-      // 5. 右栏：纯净二维码邀请区
-      const qrPanelW = 244;
-      const qrPanelH = 310;
+      // 5. 右栏：微凹托盘 + 立体浮雕凸起二维码陶瓷卡（Apple 硬件质感 + 微信秒识别）
+      const qrPanelW = 248;
+      const qrPanelH = 314;
       const qrPanelX = cardX + cardW - innerPadX - qrPanelW;
-      const qrPanelY = headerLineY + 26;
+      const qrPanelY = headerLineY + 24;
 
-      drawRoundedRect(ctx, qrPanelX, qrPanelY, qrPanelW, qrPanelH, 24);
-      ctx.fillStyle = theme.qrPanelBg;
+      // 微凹雾面托盘（外浅内柔，衬托中间二维码立体凸起）
+      drawRoundedRect(ctx, qrPanelX, qrPanelY, qrPanelW, qrPanelH, 26);
+      const trayGrad = ctx.createLinearGradient(qrPanelX, qrPanelY, qrPanelX, qrPanelY + qrPanelH);
+      trayGrad.addColorStop(0, theme.bgBottom);
+      trayGrad.addColorStop(1, theme.qrPanelBg);
+      ctx.fillStyle = trayGrad;
       ctx.fill();
-      ctx.strokeStyle = theme.hairline;
-      ctx.lineWidth = 1;
-      ctx.stroke();
 
-      const qrSize = 186;
+      // 托盘顶部极轻内阴影线（制造微凹层次）
+      ctx.save();
+      drawRoundedRect(ctx, qrPanelX + 1, qrPanelY + 1, qrPanelW - 2, qrPanelH - 2, 25);
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.06)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+
+      const qrSize = 188;
       const qrX = qrPanelX + (qrPanelW - qrSize) / 2;
       const qrY = qrPanelY + 24;
 
@@ -410,13 +419,52 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
         await new Promise<void>((resolve) => {
           const img = new Image();
           img.onload = () => {
-            drawRoundedRect(ctx, qrX, qrY, qrSize, qrSize, 16);
+            // 第一层：柔和环境悬浮大投影（拉开立体纵深）
+            ctx.save();
+            ctx.shadowColor = 'rgba(15, 23, 42, 0.16)';
+            ctx.shadowBlur = 30;
+            ctx.shadowOffsetX = 0;
+            ctx.shadowOffsetY = 16;
+            drawRoundedRect(ctx, qrX, qrY, qrSize, qrSize, 20);
             ctx.fillStyle = '#FFFFFF';
             ctx.fill();
-            ctx.strokeStyle = theme.border;
-            ctx.lineWidth = 1;
+            ctx.restore();
+
+            // 第二层：近距接触阴影（强化实体卡片“厚边凸起”感）
+            ctx.save();
+            ctx.shadowColor = 'rgba(15, 23, 42, 0.11)';
+            ctx.shadowBlur = 7;
+            ctx.shadowOffsetX = 0;
+            ctx.shadowOffsetY = 4;
+            drawRoundedRect(ctx, qrX, qrY, qrSize, qrSize, 20);
+            const tileGrad = ctx.createLinearGradient(qrX, qrY, qrX + qrSize, qrY + qrSize);
+            tileGrad.addColorStop(0, '#FFFFFF');
+            tileGrad.addColorStop(1, '#F8FAFC');
+            ctx.fillStyle = tileGrad;
+            ctx.fill();
+            ctx.restore();
+
+            // 第三层：立体厚边高光斜切（左上亮光边 + 右下实体微暗边）
+            ctx.save();
+            drawRoundedRect(ctx, qrX + 0.75, qrY + 0.75, qrSize - 1.5, qrSize - 1.5, 19.25);
+            const bevelGrad = ctx.createLinearGradient(qrX, qrY, qrX + qrSize, qrY + qrSize);
+            bevelGrad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+            bevelGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0.45)');
+            bevelGrad.addColorStop(1, 'rgba(15, 23, 42, 0.13)');
+            ctx.strokeStyle = bevelGrad;
+            ctx.lineWidth = 2;
             ctx.stroke();
-            ctx.drawImage(img, qrX + 10, qrY + 10, qrSize - 20, qrSize - 20);
+            ctx.restore();
+
+            // 内部纯净白底静区 + 锐利不模糊的二维码（确保微信长按 0.2 秒极速识别）
+            drawRoundedRect(ctx, qrX + 8, qrY + 8, qrSize - 16, qrSize - 16, 13);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fill();
+
+            ctx.save();
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(img, qrX + 14, qrY + 14, qrSize - 28, qrSize - 28);
+            ctx.restore();
             resolve();
           };
           img.onerror = () => resolve();
@@ -428,10 +476,10 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
       ctx.textAlign = 'center';
       ctx.fillStyle = theme.title;
       ctx.font = `600 16px ${fontSans}`;
-      ctx.fillText('长按识别 · 直达填报', qrPanelX + qrPanelW / 2, qrY + qrSize + 36);
+      ctx.fillText('长按识别 · 直达填报', qrPanelX + qrPanelW / 2, qrY + qrSize + 44);
       ctx.fillStyle = theme.muted;
       ctx.font = `400 13px ${fontSans}`;
-      ctx.fillText('免下载 · 自动汇总给发起人', qrPanelX + qrPanelW / 2, qrY + qrSize + 60);
+      ctx.fillText('免下载 · 自动汇总给发起人', qrPanelX + qrPanelW / 2, qrY + qrSize + 68);
       ctx.textAlign = 'left';
 
       // 6. 底栏：极细发丝线 + 暖心寄语与发起人落款
