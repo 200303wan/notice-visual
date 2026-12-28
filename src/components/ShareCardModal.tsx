@@ -10,70 +10,113 @@ interface ShareCardModalProps {
   onClose: () => void;
 }
 
-type CardStyle = 'snow' | 'obsidian' | 'warm';
+type CardStyle = 'mist' | 'linen' | 'sage' | 'dusk';
 
-const CARD_STYLES: Record<
-  CardStyle,
-  {
-    label: string;
-    bgTop: string;
-    bgBottom: string;
-    cardBg: string;
-    border: string;
-    title: string;
-    sub: string;
-    muted: string;
-    pillBg: string;
-    pillText: string;
-    tagBg: string;
-    tagText: string;
-    accent: string;
-  }
-> = {
-  snow: {
-    label: '极简雪白',
-    bgTop: '#F8FAFC',
-    bgBottom: '#EEF2F7',
+interface CardTheme {
+  label: string;
+  swatch: string;
+  bgTop: string;
+  bgBottom: string;
+  glow: string;
+  cardBg: string;
+  border: string;
+  hairline: string;
+  accent: string;
+  title: string;
+  sub: string;
+  muted: string;
+  pillBg: string;
+  pillBorder: string;
+  pillText: string;
+  tagBg: string;
+  tagText: string;
+  qrPanelBg: string;
+}
+
+/**
+ * 4 款高级淡雅莫兰迪 / 东方素雅配色：
+ * 低饱和、柔和护眼、留白舒展，同时用克制的暖陶红/主题色稳稳托住重点信息
+ */
+const CARD_STYLES: Record<CardStyle, CardTheme> = {
+  mist: {
+    label: '云雾青瓷',
+    swatch: '#DCE7EA',
+    bgTop: '#F3F6F7',
+    bgBottom: '#E7EEF0',
+    glow: 'rgba(120, 162, 173, 0.14)',
     cardBg: '#FFFFFF',
-    border: '#E2E8F0',
-    title: '#0F172A',
-    sub: '#475569',
-    muted: '#94A3B8',
-    pillBg: '#FEF2F2',
-    pillText: '#DC2626',
-    tagBg: '#F1F5F9',
-    tagText: '#334155',
-    accent: '#0F172A',
+    border: 'rgba(29, 41, 48, 0.08)',
+    hairline: 'rgba(29, 41, 48, 0.07)',
+    accent: '#3B6670',
+    title: '#1C262B',
+    sub: '#54646D',
+    muted: '#8D9CA5',
+    pillBg: '#FCF3F2',
+    pillBorder: 'rgba(181, 84, 73, 0.18)',
+    pillText: '#B55449',
+    tagBg: '#F1F5F6',
+    tagText: '#3A4F59',
+    qrPanelBg: '#F7FAFB',
   },
-  obsidian: {
-    label: '午夜黑金',
-    bgTop: '#0B1120',
-    bgBottom: '#111827',
-    cardBg: '#141C2F',
-    border: 'rgba(255,255,255,0.12)',
-    title: '#F8FAFC',
-    sub: '#CBD5E1',
-    muted: '#64748B',
-    pillBg: 'rgba(245,158,11,0.16)',
-    pillText: '#FBBF24',
-    tagBg: 'rgba(255,255,255,0.08)',
-    tagText: '#E2E8F0',
-    accent: '#F59E0B',
-  },
-  warm: {
-    label: '暖光米白',
-    bgTop: '#FAF7F2',
-    bgBottom: '#F2ECE1',
+  linen: {
+    label: '素笺羊皮',
+    swatch: '#EFE7DA',
+    bgTop: '#F8F5EF',
+    bgBottom: '#EFE9DE',
+    glow: 'rgba(176, 146, 108, 0.14)',
     cardBg: '#FFFDF9',
-    border: '#E7DFD1',
-    title: '#1C1917',
-    sub: '#57534E',
-    muted: '#A8A29E',
-    pillBg: '#FFF7ED',
-    pillText: '#C2410C',
-    tagBg: '#F5EFE6',
-    tagText: '#44403C',
-    accent: '#D97706',
+    border: 'rgba(46, 38, 30, 0.08)',
+    hairline: 'rgba(46, 38, 30, 0.07)',
+    accent: '#8A6743',
+    title: '#241F1A',
+    sub: '#665D53',
+    muted: '#9D9388',
+    pillBg: '#FCF3F0',
+    pillBorder: 'rgba(173, 79, 63, 0.18)',
+    pillText: '#AD4F3F',
+    tagBg: '#F5F0E7',
+    tagText: '#4F463D',
+    qrPanelBg: '#FAF7F1',
+  },
+  sage: {
+    label: '疏竹青苔',
+    swatch: '#DFE8DF',
+    bgTop: '#F4F7F3',
+    bgBottom: '#E7EFE6',
+    glow: 'rgba(104, 148, 120, 0.14)',
+    cardBg: '#FDFEFD',
+    border: 'rgba(28, 41, 33, 0.08)',
+    hairline: 'rgba(28, 41, 33, 0.07)',
+    accent: '#3E6B52',
+    title: '#1B261F',
+    sub: '#526258',
+    muted: '#8B9B91',
+    pillBg: '#FCF3F2',
+    pillBorder: 'rgba(176, 82, 70, 0.18)',
+    pillText: '#B05246',
+    tagBg: '#EFF4EE',
+    tagText: '#384D40',
+    qrPanelBg: '#F6FAF6',
+  },
+  dusk: {
+    label: '暮山紫岚',
+    swatch: '#E5E0EE',
+    bgTop: '#F6F4F9',
+    bgBottom: '#ECE8F3',
+    glow: 'rgba(133, 114, 168, 0.14)',
+    cardBg: '#FFFFFF',
+    border: 'rgba(36, 31, 46, 0.08)',
+    hairline: 'rgba(36, 31, 46, 0.07)',
+    accent: '#64528A',
+    title: '#221D2B',
+    sub: '#60586F',
+    muted: '#968FA6',
+    pillBg: '#FDF2F5',
+    pillBorder: 'rgba(173, 75, 97, 0.18)',
+    pillText: '#AD4B61',
+    tagBg: '#F3F0F8',
+    tagText: '#4A405C',
+    qrPanelBg: '#F8F6FB',
   },
 };
 
@@ -135,8 +178,8 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
   studentUrl,
   onClose,
 }) => {
-  const [styleKey, setStyleKey] = useState<CardStyle>('snow');
-  const [warmNote, setWarmNote] = useState<string>('辛苦大家花 30 秒核对填写，感谢配合 ✨');
+  const [styleKey, setStyleKey] = useState<CardStyle>('mist');
+  const [warmNote, setWarmNote] = useState<string>('辛苦大家花 30 秒核对填写，有疑问随时群里联系');
   const [copiedImg, setCopiedImg] = useState(false);
   const [copiedBundle, setCopiedBundle] = useState(false);
   const [cardDataUrl, setCardDataUrl] = useState('');
@@ -147,8 +190,9 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
     let cancelled = false;
 
     const renderCard = async () => {
-      const W = 900;
-      const H = 560;
+      // 2x Retina 极简邀请函比例（1080 x 640）
+      const W = 1080;
+      const H = 640;
       const canvas = canvasRef.current || document.createElement('canvas');
       canvas.width = W;
       canvas.height = H;
@@ -156,32 +200,58 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
       if (!ctx) return;
 
       const theme = CARD_STYLES[styleKey];
-      // 外层渐变画布
-      const grad = ctx.createLinearGradient(0, 0, W, H);
-      grad.addColorStop(0, theme.bgTop);
-      grad.addColorStop(1, theme.bgBottom);
-      ctx.fillStyle = grad;
+      const fontSans =
+        '-apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif';
+
+      // 1. 淡雅氛围背景画布 + 角落轻光晕
+      const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+      bgGrad.addColorStop(0, theme.bgTop);
+      bgGrad.addColorStop(1, theme.bgBottom);
+      ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, W, H);
 
-      // 主卡片容器
-      const pad = 34;
+      const radial = ctx.createRadialGradient(W * 0.85, H * 0.14, 20, W * 0.85, H * 0.14, 420);
+      radial.addColorStop(0, theme.glow);
+      radial.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = radial;
+      ctx.fillRect(0, 0, W, H);
+
+      // 2. 主画纸卡片（Apple 轻柔长投影 + 发丝边框）
+      const pad = 42;
+      const cardX = pad;
+      const cardY = pad;
+      const cardW = W - pad * 2;
+      const cardH = H - pad * 2;
+      const cardR = 32;
+
       ctx.save();
-      ctx.shadowColor = 'rgba(15, 23, 42, 0.10)';
-      ctx.shadowBlur = 32;
-      ctx.shadowOffsetY = 12;
-      drawRoundedRect(ctx, pad, pad, W - pad * 2, H - pad * 2, 32);
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.08)';
+      ctx.shadowBlur = 40;
+      ctx.shadowOffsetY = 14;
+      drawRoundedRect(ctx, cardX, cardY, cardW, cardH, cardR);
       ctx.fillStyle = theme.cardBg;
       ctx.fill();
       ctx.restore();
 
-      drawRoundedRect(ctx, pad, pad, W - pad * 2, H - pad * 2, 32);
+      // 卡片顶部 4px 极简淡雅色带（裁切在圆角内）
+      ctx.save();
+      drawRoundedRect(ctx, cardX, cardY, cardW, cardH, cardR);
+      ctx.clip();
+      ctx.fillStyle = theme.accent;
+      ctx.globalAlpha = 0.85;
+      ctx.fillRect(cardX, cardY, cardW, 5);
+      ctx.restore();
+
+      drawRoundedRect(ctx, cardX, cardY, cardW, cardH, cardR);
       ctx.strokeStyle = theme.border;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // 顶部品牌标识与模式标签
-      const leftX = pad + 42;
-      const topY = pad + 44;
+      // 3. 顶栏：左侧极简品牌 + 通知类型，右侧截止时间柔光胶囊
+      const innerPadX = 52;
+      const leftX = cardX + innerPadX;
+      const topY = cardY + 46;
+
       const modeName =
         task.collectionMode === 'vote'
           ? '投票通知'
@@ -193,70 +263,103 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
           ? '图片收集'
           : '通知与填报';
 
-      // W 徽标小方块
-      drawRoundedRect(ctx, leftX, topY - 4, 34, 34, 9);
-      ctx.fillStyle = styleKey === 'obsidian' ? '#FFFFFF' : '#0F172A';
+      // 满幅圆角极简 W 徽标 + 金色光点
+      drawRoundedRect(ctx, leftX, topY - 4, 38, 38, 10);
+      ctx.fillStyle = '#1D1D1F';
       ctx.fill();
-      ctx.strokeStyle = styleKey === 'obsidian' ? '#0F172A' : '#FFFFFF';
-      ctx.lineWidth = 2.6;
+      ctx.fillStyle = '#F5B942';
+      ctx.beginPath();
+      ctx.arc(leftX + 19, topY + 6.5, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.7;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(leftX + 8, topY + 7);
-      ctx.lineTo(leftX + 12.5, topY + 21);
-      ctx.lineTo(leftX + 17, topY + 12);
-      ctx.lineTo(leftX + 21.5, topY + 21);
-      ctx.lineTo(leftX + 26, topY + 7);
+      ctx.moveTo(leftX + 8.5, topY + 11.5);
+      ctx.lineTo(leftX + 13.5, topY + 25);
+      ctx.lineTo(leftX + 19, topY + 15);
+      ctx.lineTo(leftX + 24.5, topY + 25);
+      ctx.lineTo(leftX + 29.5, topY + 11.5);
       ctx.stroke();
 
       ctx.fillStyle = theme.title;
-      ctx.font = '700 18px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText('简明见微', leftX + 46, topY + 13);
+      ctx.font = `600 18px ${fontSans}`;
+      ctx.fillText('简明见微', leftX + 50, topY + 13);
       ctx.fillStyle = theme.muted;
-      ctx.font = '600 11px "Inter", "Microsoft YaHei", sans-serif';
-      ctx.fillText(`WW STUDIO · ${modeName}`, leftX + 46, topY + 29);
+      ctx.font = `500 12px ${fontSans}`;
+      ctx.fillText(`WW STUDIO  ·  ${modeName}`, leftX + 50, topY + 31);
 
-      // 右上角截止时间胶囊
-      const dlText = `截止：${task.notice.deadline || '请尽快办理'}`;
-      ctx.font = '600 14px "PingFang SC", "Microsoft YaHei", sans-serif';
-      const dlW = Math.min(340, ctx.measureText(dlText).width + 32);
-      const dlX = W - pad - 42 - dlW;
-      drawRoundedRect(ctx, dlX, topY - 2, dlW, 32, 16);
+      // 右上角柔和截止时间胶囊（重点醒目但不刺眼）
+      const rawDl = task.notice.deadline || '请尽快办理';
+      const dlText = `截止  ${rawDl.length > 22 ? rawDl.slice(0, 21) + '…' : rawDl}`;
+      ctx.font = `600 15px ${fontSans}`;
+      const dlW = Math.min(390, ctx.measureText(dlText).width + 44);
+      const dlX = cardX + cardW - innerPadX - dlW;
+      drawRoundedRect(ctx, dlX, topY - 2, dlW, 36, 18);
       ctx.fillStyle = theme.pillBg;
       ctx.fill();
-      ctx.fillStyle = theme.pillText;
-      ctx.fillText(
-        dlText.length > 22 ? dlText.slice(0, 21) + '…' : dlText,
-        dlX + 16,
-        topY + 19
-      );
+      ctx.strokeStyle = theme.pillBorder;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
 
-      // 左侧核心内容区
-      const contentW = 510;
-      let curY = topY + 84;
+      // 胶囊内小圆点
+      ctx.fillStyle = theme.pillText;
+      ctx.beginPath();
+      ctx.arc(dlX + 18, topY + 16, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillText(dlText, dlX + 30, topY + 21);
+
+      // 顶栏下方极细发丝分割线
+      const headerLineY = topY + 56;
+      ctx.strokeStyle = theme.hairline;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(leftX, headerLineY);
+      ctx.lineTo(cardX + cardW - innerPadX, headerLineY);
+      ctx.stroke();
+
+      // 4. 中区：左栏核心重点（62%） + 右栏独立扫码区（38%，极细虚线竖隔）
+      const dividerX = cardX + cardW - innerPadX - 278;
+      const contentW = dividerX - leftX - 42;
+      const bodyTopY = headerLineY + 52;
+
+      // 极细虚线竖隔（高级邀请函 / 登机牌质感）
+      ctx.save();
+      ctx.strokeStyle = theme.hairline;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 6]);
+      ctx.beginPath();
+      ctx.moveTo(dividerX, headerLineY + 26);
+      ctx.lineTo(dividerX, cardY + cardH - 94);
+      ctx.stroke();
+      ctx.restore();
+
+      // 主标题（最大视觉重心，舒展行高）
+      let curY = bodyTopY;
       ctx.fillStyle = theme.title;
-      ctx.font = '700 32px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `700 34px ${fontSans}`;
       const titleLines = wrapText(ctx, task.notice.title || '重要通知', contentW, 2);
       for (const line of titleLines) {
         ctx.fillText(line, leftX, curY);
-        curY += 44;
+        curY += 48;
       }
 
-      // 一句话摘要
+      // 摘要要点（留白呼吸，清晰阅读）
       curY += 6;
       ctx.fillStyle = theme.sub;
-      ctx.font = '400 17px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `400 18px ${fontSans}`;
       const summary =
         task.notice.scopeSummary ||
         task.notice.subtitle ||
-        '请长按右侧二维码查看通知重点并完成填报，提交后自动汇总。';
+        '请长按右侧二维码查看通知重点并完成填写，提交后自动汇总给发起人。';
       const subLines = wrapText(ctx, summary, contentW, 3);
       for (const line of subLines) {
         ctx.fillText(line, leftX, curY);
-        curY += 28;
+        curY += 30;
       }
 
-      // 重点填报项标签（最多 4 个）
+      // 需填关键项（淡雅轻胶囊，最多 4 个）
       const keyTags =
         task.collectionMode === 'vote'
           ? (task.voteConfig?.options || []).slice(0, 4)
@@ -265,49 +368,55 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
           : (task.fields || []).map((f) => f.label).slice(0, 4);
 
       if (keyTags.length > 0) {
-        curY += 12;
+        curY += 16;
+        ctx.fillStyle = theme.muted;
+        ctx.font = `600 12px ${fontSans}`;
+        ctx.fillText('需填核心项', leftX, curY);
+        curY += 26;
+
         let tagX = leftX;
-        ctx.font = '600 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.font = `500 14px ${fontSans}`;
         for (const tag of keyTags) {
           const tText = tag.length > 10 ? tag.slice(0, 9) + '…' : tag;
-          const tw = ctx.measureText(tText).width + 22;
+          const tw = ctx.measureText(tText).width + 26;
           if (tagX + tw > leftX + contentW) break;
-          drawRoundedRect(ctx, tagX, curY - 18, tw, 28, 10);
+          drawRoundedRect(ctx, tagX, curY - 20, tw, 31, 10);
           ctx.fillStyle = theme.tagBg;
           ctx.fill();
           ctx.fillStyle = theme.tagText;
-          ctx.fillText(tText, tagX + 11, curY + 1);
+          ctx.fillText(tText, tagX + 13, curY + 1);
           tagX += tw + 10;
         }
       }
 
-      // 底部发起人与情绪价值暖心语
-      const bottomY = H - pad - 42;
-      ctx.fillStyle = theme.muted;
-      ctx.font = '500 14px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(`发布人：${task.notice.sender || '通知发起人'}`, leftX, bottomY - 24);
-      ctx.fillStyle = theme.sub;
-      ctx.font = '500 15px "PingFang SC", "Microsoft YaHei", sans-serif';
-      const noteLines = wrapText(ctx, warmNote, contentW, 1);
-      if (noteLines[0]) ctx.fillText(noteLines[0], leftX, bottomY);
+      // 5. 右栏：纯净二维码邀请区
+      const qrPanelW = 244;
+      const qrPanelH = 310;
+      const qrPanelX = cardX + cardW - innerPadX - qrPanelW;
+      const qrPanelY = headerLineY + 26;
 
-      // 右侧二维码卡片区
-      const qrBoxW = 216;
-      const qrBoxH = 276;
-      const qrBoxX = W - pad - 42 - qrBoxW;
-      const qrBoxY = topY + 66;
-      drawRoundedRect(ctx, qrBoxX, qrBoxY, qrBoxW, qrBoxH, 24);
-      ctx.fillStyle = styleKey === 'obsidian' ? '#FFFFFF' : theme.tagBg;
+      drawRoundedRect(ctx, qrPanelX, qrPanelY, qrPanelW, qrPanelH, 24);
+      ctx.fillStyle = theme.qrPanelBg;
       ctx.fill();
+      ctx.strokeStyle = theme.hairline;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      const qrSize = 186;
+      const qrX = qrPanelX + (qrPanelW - qrSize) / 2;
+      const qrY = qrPanelY + 24;
 
       if (qrCodeUrl) {
         await new Promise<void>((resolve) => {
           const img = new Image();
           img.onload = () => {
-            drawRoundedRect(ctx, qrBoxX + 18, qrBoxY + 18, 180, 180, 14);
+            drawRoundedRect(ctx, qrX, qrY, qrSize, qrSize, 16);
             ctx.fillStyle = '#FFFFFF';
             ctx.fill();
-            ctx.drawImage(img, qrBoxX + 24, qrBoxY + 24, 168, 168);
+            ctx.strokeStyle = theme.border;
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.drawImage(img, qrX + 10, qrY + 10, qrSize - 20, qrSize - 20);
             resolve();
           };
           img.onerror = () => resolve();
@@ -315,13 +424,48 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
         });
       }
 
-      ctx.fillStyle = '#0F172A';
-      ctx.font = '700 15px "PingFang SC", "Microsoft YaHei", sans-serif';
+      // 扫码引导文字（克制高级）
       ctx.textAlign = 'center';
-      ctx.fillText('长按扫码 · 直达填报', qrBoxX + qrBoxW / 2, qrBoxY + 228);
-      ctx.fillStyle = '#64748B';
-      ctx.font = '500 12px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText('免下载 · 自动汇总给发起人', qrBoxX + qrBoxW / 2, qrBoxY + 250);
+      ctx.fillStyle = theme.title;
+      ctx.font = `600 16px ${fontSans}`;
+      ctx.fillText('长按识别 · 直达填报', qrPanelX + qrPanelW / 2, qrY + qrSize + 36);
+      ctx.fillStyle = theme.muted;
+      ctx.font = `400 13px ${fontSans}`;
+      ctx.fillText('免下载 · 自动汇总给发起人', qrPanelX + qrPanelW / 2, qrY + qrSize + 60);
+      ctx.textAlign = 'left';
+
+      // 6. 底栏：极细发丝线 + 暖心寄语与发起人落款
+      const footerLineY = cardY + cardH - 74;
+      ctx.strokeStyle = theme.hairline;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(leftX, footerLineY);
+      ctx.lineTo(cardX + cardW - innerPadX, footerLineY);
+      ctx.stroke();
+
+      const footerTextY = footerLineY + 42;
+      const senderLabel = `${task.notice.sender || '通知发起人'}`;
+      ctx.fillStyle = theme.accent;
+      ctx.font = `600 15px ${fontSans}`;
+      ctx.fillText(senderLabel, leftX, footerTextY);
+      const senderW = ctx.measureText(senderLabel).width;
+
+      if (warmNote.trim()) {
+        ctx.fillStyle = theme.muted;
+        ctx.font = `400 15px ${fontSans}`;
+        ctx.fillText('·', leftX + senderW + 12, footerTextY);
+        ctx.fillStyle = theme.sub;
+        const noteMaxW = cardW - innerPadX * 2 - senderW - 150;
+        const noteLines = wrapText(ctx, warmNote.trim(), Math.max(120, noteMaxW), 1);
+        if (noteLines[0]) {
+          ctx.fillText(noteLines[0], leftX + senderW + 28, footerTextY);
+        }
+      }
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = theme.muted;
+      ctx.font = `500 12px ${fontSans}`;
+      ctx.fillText('简明见微 · WW STUDIO', cardX + cardW - innerPadX, footerTextY - 1);
       ctx.textAlign = 'left';
 
       if (!cancelled) {
@@ -365,11 +509,11 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
   const handleCopyRichText = () => {
     const items = (task.fields || []).map((f) => f.label).slice(0, 6).join('、');
     const txt = [
-      `✨【${task.notice.title}】`,
-      `⏰ 截止时间：${task.notice.deadline}`,
-      items ? `📌 需填内容：${items}` : '',
-      warmNote ? `💬 ${warmNote}` : '',
-      `👉 点击直达填报（或长按上方小卡片扫码）：${studentUrl}`,
+      `【${task.notice.title}】`,
+      `截止时间：${task.notice.deadline}`,
+      items ? `需填内容：${items}` : '',
+      warmNote ? `${warmNote}` : '',
+      `直达链接（或长按上方小卡片扫码）：${studentUrl}`,
     ]
       .filter(Boolean)
       .join('\n');
@@ -379,13 +523,13 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
   };
 
   return (
-    <div className="apple-backdrop-in fixed inset-0 bg-slate-950/50 backdrop-blur-md z-50 flex items-center justify-center p-4">
-      <div className="apple-modal-in bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+    <div className="apple-backdrop-in fixed inset-0 bg-slate-950/45 backdrop-blur-md z-50 flex items-center justify-center p-4">
+      <div className="apple-modal-in ds-modal-surface max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden">
         <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-amber-500" />
-            <span className="text-sm font-bold text-slate-900">
-              通知邀请小卡片（发微信群 · 同学长按扫码直达）
+            <Sparkles className="w-4 h-4 text-slate-600" />
+            <span className="ds-heading">
+              通知邀请小卡片 · 淡雅高定版
             </span>
           </div>
           <button
@@ -399,53 +543,59 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
 
         <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
           {/* 实时预览 */}
-          <div className="rounded-2xl overflow-hidden border border-slate-200/80 bg-slate-50">
+          <div className="rounded-2xl overflow-hidden border border-slate-200/70 bg-[#F5F5F7]">
             <canvas ref={canvasRef} className="hidden" />
             {cardDataUrl ? (
               <img src={cardDataUrl} alt="通知邀请小卡片" className="w-full h-auto block" />
             ) : (
-              <div className="aspect-[900/560] animate-pulse bg-slate-100" />
+              <div className="aspect-[1080/640] animate-pulse bg-slate-100" />
             )}
           </div>
 
-          {/* 风格与暖心语定制 */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-slate-500">卡片主题风格</div>
-              <div className="flex gap-1.5">
-                {(Object.keys(CARD_STYLES) as CardStyle[]).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => setStyleKey(k)}
-                    className={`flex-1 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${
-                      styleKey === k
-                        ? 'border-slate-900 bg-slate-900 text-white'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'
-                    }`}
-                  >
-                    {CARD_STYLES[k].label}
-                  </button>
-                ))}
+          {/* 淡雅配色与暖心寄语定制 */}
+          <div className="space-y-4 text-xs">
+            <div className="space-y-2">
+              <div className="ds-caption font-semibold">选择淡雅配色</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {(Object.keys(CARD_STYLES) as CardStyle[]).map((k) => {
+                  const s = CARD_STYLES[k];
+                  const active = styleKey === k;
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setStyleKey(k)}
+                      className={`apple-tap px-3 py-2.5 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-2 transition cursor-pointer ${
+                        active
+                          ? 'border-slate-900 bg-slate-900 text-white shadow-xs'
+                          : 'border-slate-200/90 bg-white text-slate-700 hover:border-slate-400'
+                      }`}
+                    >
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
+                        style={{ backgroundColor: s.swatch }}
+                      />
+                      <span>{s.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-[11px] font-semibold text-slate-500">
-                卡片底部寄语（提升情绪价值）
-              </div>
+              <div className="ds-caption font-semibold">卡片底部寄语（温润提醒，提升配合度）</div>
               <input
                 type="text"
                 value={warmNote}
                 onChange={(e) => setWarmNote(e.target.value)}
-                placeholder="如：辛苦大家花 30 秒核对填写，感谢配合 ✨"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-xs focus:outline-none focus:border-slate-400"
+                placeholder="如：辛苦大家花 30 秒核对填写，有疑问随时群里联系"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-xs text-slate-800 focus:outline-none focus:border-slate-400 transition"
               />
             </div>
           </div>
 
           {/* 快捷操作按钮 */}
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-100">
             <button
               type="button"
               onClick={handleCopyRichText}
@@ -459,7 +609,7 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
               onClick={handleDownload}
               className="apple-tap px-4 py-2.5 rounded-xl border border-slate-200 hover:border-slate-400 bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" /> 保存图片
+              <Download className="w-3.5 h-3.5" /> 保存高清图
             </button>
             <button
               type="button"

@@ -1662,10 +1662,10 @@ export const AdminStudioPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-slate-900 flex flex-col">
-      {/* 极简毛玻璃顶部导航（macOS / iOS 风格） */}
-      <header className="bg-white/75 backdrop-blur-xl border-b border-slate-200/70 sticky top-0 z-30">
-        <div className="max-w-5xl mx-auto px-5 h-16 flex items-center justify-between gap-4">
+    <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] flex flex-col">
+      {/* Apple HIG + Fluent 2 毛玻璃顶部导航（锁死 1040px 栅格与 64px 高度） */}
+      <header className="ds-header-glass sticky top-0 z-30">
+        <div className="max-w-[1040px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <WanWeiLogo size={34} className="shadow-sm rounded-[9px]" />
             <div className="leading-tight">
@@ -1764,7 +1764,7 @@ export const AdminStudioPage: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-8">
+      <main className="flex-1 max-w-[1040px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {statusNote && (
           <div className="mb-6 px-4 py-3 rounded-2xl bg-white border border-slate-200/80 text-slate-700 text-xs font-medium flex items-center justify-between shadow-2xs">
             <span>{statusNote}</span>
@@ -3457,36 +3457,21 @@ export const AdminStudioPage: React.FC = () => {
               </div>
             </div>
 
-            {/* 实时全班点名与已读/未读监控卡 */}
-            <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-[0_2px_12px_rgba(0,0,0,0.02)] space-y-4">
+            {/* 实时全班点名与已读/未读监控卡（IBM Carbon 栅格 + Apple HIG 指标卡） */}
+            <div className="ds-card p-5 sm:p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                    <Users className="w-4 h-4 text-slate-500" />
-                    <span>全班已读与提交监控</span>
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-[10px] bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                    <Users className="w-4 h-4" />
                   </div>
-                  {liveRoster.length > 0 ? (
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
-                      <span className="text-slate-500">应交 {liveRoster.length}</span>
-                      <span className="text-emerald-700">已交 {liveSubmitted.length}</span>
-                      {liveNotApplicable.length > 0 && (
-                        <span className="text-teal-700">无需填报 {liveNotApplicable.length}</span>
-                      )}
-                      <span className="text-sky-700">已读 {liveRead.length}</span>
-                      <span className="text-rose-600 font-semibold">未读 {liveUnread.length}</span>
-                      <span className="text-slate-500">({livePct}%)</span>
-                      {totalViews > 0 && (
-                        <span className="text-slate-400">· 累计浏览 {totalViews} 人次</span>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="text-sky-700 font-medium">
-                        实名已读 {readReceipts.length} 人 · 浏览 {totalViews} 人次
-                      </span>
-                      <span className="text-slate-400">（导入全班名单可查谁未读、谁未交）</span>
-                    </div>
-                  )}
+                  <div>
+                    <h3 className="ds-heading">全班已读与提交监控</h3>
+                    <p className="ds-caption">
+                      {liveRoster.length > 0
+                        ? `实时同步 · 累计浏览 ${totalViews} 人次`
+                        : `实名已读 ${readReceipts.length} 人 · 浏览 ${totalViews} 人次（导入全班名单可自动核对谁未读/未交）`}
+                    </p>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -3566,6 +3551,47 @@ export const AdminStudioPage: React.FC = () => {
 
               {liveRoster.length > 0 && (
                 <>
+                  {/* IBM Carbon + Apple HIG 4列结构化 KPI 指标带（tabular-nums 像素级对齐） */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="ds-kpi-tile">
+                      <div className="ds-caption font-medium">应交人数</div>
+                      <div className="ds-kpi-value text-[#1D1D1F] mt-1">
+                        {liveRoster.length}
+                        <span className="text-xs font-medium text-slate-400 ml-1">人</span>
+                      </div>
+                    </div>
+                    <div className="ds-kpi-tile">
+                      <div className="flex items-center justify-between">
+                        <span className="ds-caption font-medium">已交 / 确认</span>
+                        <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 rounded-md tabular-nums">
+                          {livePct}%
+                        </span>
+                      </div>
+                      <div className="ds-kpi-value text-emerald-700 mt-1">
+                        {liveSubmitted.length}
+                        {liveNotApplicable.length > 0 && (
+                          <span className="text-xs font-semibold text-teal-600 ml-1.5">
+                            +{liveNotApplicable.length} 无需
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="ds-kpi-tile">
+                      <div className="ds-caption font-medium">已读确认</div>
+                      <div className="ds-kpi-value text-sky-700 mt-1">
+                        {liveRead.length}
+                        <span className="text-xs font-medium text-slate-400 ml-1">人</span>
+                      </div>
+                    </div>
+                    <div className="ds-kpi-tile">
+                      <div className="ds-caption font-medium">尚未查看</div>
+                      <div className={`ds-kpi-value mt-1 ${liveUnread.length > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                        {liveUnread.length}
+                        <span className="text-xs font-medium text-slate-400 ml-1">人</span>
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
                     <div
                       className="h-full bg-slate-900 transition-all duration-500"
@@ -4242,11 +4268,11 @@ export const AdminStudioPage: React.FC = () => {
                   暂无提交，同学填报后将自动实时显示在这里
                 </div>
               ) : summaryViewMode === 'table' ? (
-                <div className="overflow-x-auto rounded-2xl border border-slate-200/80">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead className="bg-slate-50 text-slate-500">
+                <div className="ds-table-wrap">
+                  <table className="ds-table">
+                    <thead>
                       <tr>
-                        <th className="py-3 px-3 font-medium">#</th>
+                        <th>#</th>
                         {fields
                           .filter((f) => f.type !== 'image' && f.type !== 'signature' && f.type !== 'file')
                           .map((f) => (

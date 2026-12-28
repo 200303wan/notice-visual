@@ -1,25 +1,293 @@
 @import "tailwindcss";
 
+/* ============================================================================
+ * WW-HIG Design System v1.0
+ * Foundation: Apple HIG (Calm grouped canvas, vibrancy glass, squircle radii,
+ *             optical typography hierarchy, spring physics)
+ * Pillars:
+ *  - Material 3: 3-tier tonal surface hierarchy & layered elevation shadows
+ *  - Fluent 2:   Acrylic depth, specular button highlight, dual focus rings
+ *  - IBM Carbon: Strict 4px/8px spatial grid & tabular-nums data precision
+ *  - Atlassian:  WCAG AA semantic status lozenges & feedback banners
+ *  - Ant Design: Predictable control heights (34/40/44px) & scannable tables
+ * ============================================================================ */
+
+:root {
+  /* Surfaces (Apple HIG + Material 3 Tonal Tiers) */
+  --ds-bg-canvas: #f5f5f7;
+  --ds-bg-surface: #ffffff;
+  --ds-bg-subtle: #f2f2f7;
+  --ds-bg-hover: #ececf1;
+  --ds-bg-glass: rgba(255, 255, 255, 0.78);
+
+  /* Ink / Typography Colors (Apple HIG Label Hierarchy) */
+  --ds-ink-primary: #1d1d1f;
+  --ds-ink-secondary: #515154;
+  --ds-ink-tertiary: #86868b;
+  --ds-ink-inverse: #ffffff;
+
+  /* Hairline Borders (Apple HIG + Fluent 2 Stroke) */
+  --ds-border-hairline: rgba(15, 23, 42, 0.08);
+  --ds-border-default: rgba(15, 23, 42, 0.11);
+  --ds-border-strong: rgba(15, 23, 42, 0.2);
+
+  /* Elevation Shadows (Material 3 + Apple Depth) */
+  --ds-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --ds-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px -4px rgba(15, 23, 42, 0.05);
+  --ds-shadow-card-hover: 0 2px 6px rgba(15, 23, 42, 0.06), 0 12px 28px -8px rgba(15, 23, 42, 0.09);
+  --ds-shadow-modal: 0 24px 64px -12px rgba(15, 23, 42, 0.22), 0 4px 16px -4px rgba(15, 23, 42, 0.08);
+
+  /* Locked Radii Scale (Apple Continuous Rhythm) */
+  --ds-radius-xs: 8px;
+  --ds-radius-sm: 10px;
+  --ds-radius-md: 12px;
+  --ds-radius-lg: 16px;
+  --ds-radius-xl: 22px;
+  --ds-radius-2xl: 26px;
+
+  /* IBM Carbon 4px / 8px Grid & Spacing Scale */
+  --ds-space-1: 4px;
+  --ds-space-2: 8px;
+  --ds-space-3: 12px;
+  --ds-space-4: 16px;
+  --ds-space-5: 20px;
+  --ds-space-6: 24px;
+  --ds-space-8: 32px;
+
+  /* Ant Design / Apple HIG Locked Control Heights */
+  --ds-control-sm: 34px;
+  --ds-control-md: 40px;
+  --ds-control-lg: 46px;
+
+  /* Atlassian Semantic Status Tokens (AA Contrast) */
+  --ds-success-bg: #ecfdf5;
+  --ds-success-border: #a7f3d0;
+  --ds-success-ink: #047857;
+
+  --ds-info-bg: #f0f9ff;
+  --ds-info-border: #bae6fd;
+  --ds-info-ink: #0369a1;
+
+  --ds-warning-bg: #fffbeb;
+  --ds-warning-border: #fde68a;
+  --ds-warning-ink: #b45309;
+
+  --ds-danger-bg: #fff1f2;
+  --ds-danger-border: #fecdd3;
+  --ds-danger-ink: #be123c;
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 
   body {
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC",
       "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    background-color: #f7f8fa;
-    color: #0f172a;
+    background-color: var(--ds-bg-canvas);
+    color: var(--ds-ink-primary);
+    font-size: 14px;
+    line-height: 1.55;
+    letter-spacing: -0.006em;
+  }
+
+  /* Fluent 2 Accessible Dual Focus Ring */
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px rgba(15, 23, 42, 0.28);
+  }
+
+  /* IBM Carbon Tabular Numerals for Data Alignment */
+  table,
+  th,
+  td,
+  time,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
 
-/* Apple-grade spring & fluid transitions */
+/* ============================================================================
+ * Locked Typography Hierarchy (Apple HIG 6-Level Optical Scale)
+ * ============================================================================ */
+.ds-display {
+  font-size: 28px;
+  line-height: 1.2;
+  letter-spacing: -0.028em;
+  font-weight: 700;
+  color: var(--ds-ink-primary);
+}
+
+.ds-title {
+  font-size: 20px;
+  line-height: 1.3;
+  letter-spacing: -0.022em;
+  font-weight: 700;
+  color: var(--ds-ink-primary);
+}
+
+.ds-heading {
+  font-size: 15px;
+  line-height: 1.35;
+  letter-spacing: -0.014em;
+  font-weight: 600;
+  color: var(--ds-ink-primary);
+}
+
+.ds-body {
+  font-size: 14px;
+  line-height: 1.6;
+  letter-spacing: -0.005em;
+  color: var(--ds-ink-secondary);
+}
+
+.ds-subhead {
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 500;
+  color: var(--ds-ink-secondary);
+}
+
+.ds-caption {
+  font-size: 12px;
+  line-height: 1.4;
+  letter-spacing: 0.005em;
+  color: var(--ds-ink-tertiary);
+}
+
+/* ============================================================================
+ * Unified Surfaces, Glass & Elevation (Apple HIG + M3 + Fluent 2)
+ * ============================================================================ */
+.ds-header-glass {
+  background: var(--ds-bg-glass);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid var(--ds-border-hairline);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset;
+}
+
+.ds-card {
+  background-color: var(--ds-bg-surface);
+  border: 1px solid var(--ds-border-hairline);
+  border-radius: var(--ds-radius-xl);
+  box-shadow: var(--ds-shadow-card);
+  transition: box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.24s ease;
+}
+
+.ds-card-interactive:hover {
+  border-color: var(--ds-border-default);
+  box-shadow: var(--ds-shadow-card-hover);
+}
+
+.ds-modal-surface {
+  background-color: var(--ds-bg-surface);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: var(--ds-radius-2xl);
+  box-shadow: var(--ds-shadow-modal);
+}
+
+/* IBM Carbon + Apple HIG KPI Metric Grid */
+.ds-kpi-tile {
+  background: #fafafa;
+  border: 1px solid var(--ds-border-hairline);
+  border-radius: var(--ds-radius-lg);
+  padding: 12px 16px;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.ds-kpi-tile:hover {
+  background: #f5f5f7;
+  border-color: var(--ds-border-default);
+}
+
+.ds-kpi-value {
+  font-size: 22px;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ant Design Enterprise Table Polish */
+.ds-table-wrap {
+  border: 1px solid var(--ds-border-hairline);
+  border-radius: var(--ds-radius-lg);
+  overflow-x: auto;
+  background: var(--ds-bg-surface);
+}
+
+.ds-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-table thead th {
+  background: #f8f9fb;
+  color: var(--ds-ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--ds-border-hairline);
+  white-space: nowrap;
+  text-align: left;
+}
+
+.ds-table tbody td {
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.05);
+  color: var(--ds-ink-primary);
+  vertical-align: middle;
+}
+
+.ds-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.ds-table tbody tr {
+  transition: background-color 0.15s ease;
+}
+
+.ds-table tbody tr:hover {
+  background-color: #f8fafc;
+}
+
+/* Global Precision Polish for Existing Cards & Primary Buttons Site-Wide */
+.bg-white.rounded-3xl {
+  border-color: var(--ds-border-hairline);
+  box-shadow: var(--ds-shadow-card);
+}
+
+button.bg-slate-900,
+button.bg-slate-950 {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.16), 0 1px 0 rgba(255, 255, 255, 0.14) inset;
+}
+
+button.bg-slate-900:hover:not(:disabled),
+button.bg-slate-950:hover:not(:disabled) {
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18), 0 1px 0 rgba(255, 255, 255, 0.16) inset;
+}
+
+/* ============================================================================
+ * Apple-grade Spring & Fluid Transitions
+ * ============================================================================ */
 @keyframes appleStepEnter {
   0% {
     opacity: 0;
-    transform: translateY(14px) scale(0.988);
+    transform: translateY(12px) scale(0.99);
     filter: blur(2px);
   }
   100% {
@@ -32,7 +300,7 @@
 @keyframes appleModalIn {
   0% {
     opacity: 0;
-    transform: scale(0.94) translateY(8px);
+    transform: scale(0.95) translateY(8px);
   }
   100% {
     opacity: 1;
@@ -61,19 +329,19 @@
 }
 
 .apple-step-enter {
-  animation: appleStepEnter 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: appleStepEnter 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .apple-modal-in {
-  animation: appleModalIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: appleModalIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .apple-drawer-in {
-  animation: appleDrawerIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: appleDrawerIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .apple-backdrop-in {
-  animation: appleFadeIn 0.26s ease-out both;
+  animation: appleFadeIn 0.24s ease-out both;
 }
 
 /* Smooth Apple accordion expand/collapse without layout jump */
@@ -81,8 +349,8 @@
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
-  transition: grid-template-rows 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.26s ease-out;
+  transition: grid-template-rows 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease-out;
 }
 .apple-collapse[data-open="true"] {
   grid-template-rows: 1fr;
@@ -94,14 +362,14 @@
 
 /* Tactile iOS press physics */
 .apple-tap {
-  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    box-shadow 0.2s ease,
-    opacity 0.2s ease;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease,
+    opacity 0.18s ease;
 }
 .apple-tap:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.975);
 }
 
 /* Subtle macOS scrollbar */
@@ -113,9 +381,9 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.45);
+  background: rgba(134, 134, 139, 0.4);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.65);
+  background: rgba(81, 81, 84, 0.6);
 }

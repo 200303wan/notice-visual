@@ -886,8 +886,8 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
   };
 
   return (
-    <div className={`${isPreview ? 'bg-[#F7F8FA] py-4 px-3 pb-10' : 'min-h-screen bg-[#F7F8FA] py-8 px-4 pb-20'} text-slate-900`}>
-      <div className="apple-step-enter max-w-[540px] mx-auto space-y-5">
+    <div className={`${isPreview ? 'bg-[#F5F5F7] py-4 px-3 pb-10' : 'min-h-screen bg-[#F5F5F7] py-6 sm:py-8 px-4 pb-20'} text-[#1D1D1F]`}>
+      <div className="apple-step-enter max-w-[560px] mx-auto space-y-5">
         {isPreview && (
           <div className="px-3.5 py-2 rounded-2xl bg-slate-900 text-white text-[11px] font-medium flex items-center justify-between">
             <span>同学视角预览模式</span>
@@ -935,11 +935,11 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
           </div>
         )}
 
-        {/* 1. 极简通知头卡 */}
-        <header className="bg-white rounded-3xl border border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.03)] overflow-hidden">
-          <div className="h-1.5 bg-slate-900" />
-          <div className="p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+        {/* 1. 极简通知头卡（Apple HIG 分组卡片） */}
+        <header className="ds-card overflow-hidden">
+          <div className="h-1.5 bg-[#1D1D1F]" />
+          <div className="p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2 ds-caption">
               <span className="font-medium text-slate-600">{notice.sender} 发布</span>
               <span className="inline-flex items-center gap-1 text-slate-400">
                 <Lock className="w-3 h-3" /> 原文已锁定
@@ -947,20 +947,20 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
             </div>
 
             <div>
-              <h1 className="text-xl font-bold tracking-tight text-slate-900 leading-snug">
+              <h1 className="ds-title">
                 {notice.title}
               </h1>
               {notice.subtitle && (
-                <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">{notice.subtitle}</p>
+                <p className="ds-subhead text-slate-500 mt-1.5">{notice.subtitle}</p>
               )}
             </div>
 
             {/* 截止时间条 */}
-            <div className="flex items-center justify-between gap-3 bg-slate-50 rounded-2xl px-4 py-3 border border-slate-100">
-              <span className="text-xs text-slate-500 inline-flex items-center gap-1.5">
+            <div className="flex items-center justify-between gap-3 bg-[#F5F5F7] rounded-2xl px-4 py-3 border border-slate-200/60">
+              <span className="text-xs font-medium text-slate-500 inline-flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 text-rose-500" /> 截止时间
               </span>
-              <span className="text-xs font-bold text-rose-600">{notice.deadline}</span>
+              <span className="text-xs font-bold text-rose-600 tabular-nums">{notice.deadline}</span>
             </div>
 
             {/* 核心要点 */}

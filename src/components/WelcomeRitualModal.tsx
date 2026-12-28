@@ -77,7 +77,7 @@ export const WelcomeRitualModal: React.FC<WelcomeRitualModalProps> = ({
 
   return (
     <div className="apple-backdrop-in fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xl flex items-center justify-center p-3 sm:p-4">
-      <div className="apple-modal-in relative w-full max-w-2xl max-h-[88vh] max-h-[88dvh] flex flex-col rounded-[28px] sm:rounded-[32px] bg-white/95 border border-white/60 shadow-[0_32px_90px_rgba(15,23,42,0.28)] overflow-hidden">
+      <div className="apple-modal-in relative w-full max-w-2xl max-h-[88vh] max-h-[88dvh] flex flex-col ds-modal-surface overflow-hidden">
         {/* 顶部极简栏（固定不滚出视口） */}
         <div className="shrink-0 px-5 sm:px-7 pt-5 pb-2.5 flex items-center justify-between border-b border-slate-100/70">
           <div className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.16em] text-slate-400 uppercase">

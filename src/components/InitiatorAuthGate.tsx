@@ -103,7 +103,7 @@ export const InitiatorAuthGate: React.FC<InitiatorAuthGateProps> = ({
 
   return (
     <div className="apple-backdrop-in fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-xl flex items-center justify-center p-4">
-      <div className="apple-modal-in relative w-full max-w-md max-h-[90vh] max-h-[90dvh] flex flex-col rounded-[30px] bg-white/95 border border-white/70 shadow-[0_28px_80px_rgba(15,23,42,0.24)] overflow-hidden">
+      <div className="apple-modal-in relative w-full max-w-md max-h-[90vh] max-h-[90dvh] flex flex-col ds-modal-surface overflow-hidden">
         <button
           type="button"
           onClick={onClose}
