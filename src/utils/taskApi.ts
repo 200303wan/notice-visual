@@ -613,3 +613,32 @@ export async function unbindAdminMember(
   const data = await res.json();
   if (!res.ok || !data.ok) throw new Error(data.error || '解绑失败');
 }
+
+/** 全局工作空间：新发起人创建专属全局管理口令 */
+export async function registerWorkspace(
+  passcode: string,
+  displayName?: string
+): Promise<{ ok: true; displayName: string; tasks: NoticeTaskSummary[] } | { ok: false; exists?: boolean; error: string }> {
+  const res = await fetch('/api/admin/workspace/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ passcode, displayName }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) return { ok: false, exists: Boolean(data.exists), error: data.error || '创建失败' };
+  return { ok: true, displayName: data.workspace?.displayName || '通知发起人', tasks: data.tasks || [] };
+}
+
+/** 全局工作空间：老发起人凭全局管理口令登录并总览全部历史通知 */
+export async function loginWorkspace(
+  passcode: string
+): Promise<{ ok: true; displayName: string; tasks: NoticeTaskSummary[] } | { ok: false; error: string }> {
+  const res = await fetch('/api/admin/workspace/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ passcode }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) return { ok: false, error: data.error || '登录失败' };
+  return { ok: true, displayName: data.workspace?.displayName || '通知发起人', tasks: data.tasks || [] };
+}

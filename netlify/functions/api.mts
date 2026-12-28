@@ -21,6 +21,12 @@ const chainsStore = () => getStore({ name: 'nv-chains', consistency: 'strong' })
 const schedulesStore = () => getStore({ name: 'nv-schedules', consistency: 'strong' });
 const readsStore = () => getStore({ name: 'nv-reads', consistency: 'strong' });
 const bindingsStore = () => getStore({ name: 'nv-bindings', consistency: 'strong' });
+const workspacesStore = () => getStore({ name: 'nv-workspaces', consistency: 'strong' });
+
+const WEAK_PASSCODES = new Set([
+  '123456', '654321', '000000', '111111', '222222', '333333', '444444',
+  '555555', '666666', '777777', '888888', '999999', '12345678', 'abcdef', 'password',
+]);
 
 /** 校验名单 + 一机一人设备独占绑定（严防外人乱入与室友代读/代交） */
 async function verifyAndBindIdentity(
@@ -229,6 +235,87 @@ export default async (req: Request, context: Context) => {
         });
       }
       return json({ ok: true, tasks: out.reverse() });
+    }
+
+    // ---------- 发起人全局工作空间：新发起人创建专属全局口令 ----------
+    if (path === '/admin/workspace/register' && method === 'POST') {
+      const body = await req.json().catch(() => ({}));
+      const code = String(body.passcode || '').trim();
+      const displayName = String(body.displayName || '').trim().slice(0, 24);
+      if (code.length < 6) {
+        return json({ ok: false, error: '管理口令至少需要 6 位字符' }, 400);
+      }
+      if (WEAK_PASSCODES.has(code.toLowerCase())) {
+        return json({ ok: false, error: '该口令过于简单容易与他人重复，请设置专属组合（如姓名缩写+数字）' }, 400);
+      }
+      const pHash = hashPasscode(code);
+      const existingWs = (await workspacesStore().get(pHash, { type: 'json' })) as Task | null;
+      const { blobs: taskBlobs } = await tasksStore().list();
+      const allTasks = (
+        await Promise.all(taskBlobs.map((b) => tasksStore().get(b.key, { type: 'json' }) as Promise<Task | null>))
+      ).filter(Boolean) as Task[];
+      const hasLegacyTasks = allTasks.some((t) => t.adminPasscodeHash === pHash);
+      if (existingWs || hasLegacyTasks) {
+        return json(
+          { ok: false, exists: true, error: '该管理口令已被使用。若这是你之前设过的口令，请点「老发起人登录」直接进入！' },
+          409
+        );
+      }
+      const ws = { passcodeHash: pHash, displayName: displayName || '通知发起人', createdAt: nowText() };
+      await workspacesStore().setJSON(pHash, ws);
+      return json({ ok: true, workspace: { displayName: ws.displayName }, tasks: [] });
+    }
+
+    // ---------- 发起人全局工作空间：老发起人凭全局口令总览全部历史通知 ----------
+    if (path === '/admin/workspace/login' && method === 'POST') {
+      const body = await req.json().catch(() => ({}));
+      const code = String(body.passcode || passcode || '').trim();
+      if (code.length < 4) {
+        return json({ ok: false, error: '请输入你的全局管理口令' }, 400);
+      }
+      const pHash = hashPasscode(code);
+      const ws = (await workspacesStore().get(pHash, { type: 'json' })) as Task | null;
+      const { blobs: taskBlobs } = await tasksStore().list();
+      const allTasks = (
+        await Promise.all(taskBlobs.map((b) => tasksStore().get(b.key, { type: 'json' }) as Promise<Task | null>))
+      ).filter(Boolean) as Task[];
+      const owned = allTasks.filter((t) => t.adminPasscodeHash === pHash);
+      if (!ws && owned.length === 0) {
+        return json(
+          { ok: false, error: '未找到该口令对应的工作空间或历史通知，请检查口令或选择「我是新发起人」创建。' },
+          404
+        );
+      }
+      const summaries = await Promise.all(
+        owned.map(async (t) => {
+          const { blobs: subBlobs } =
+            t.collectionMode === 'vote'
+              ? await votersStore().list({ prefix: `${t.id}/` })
+              : t.collectionMode === 'chain'
+              ? await chainsStore().list({ prefix: `${t.id}/` })
+              : t.collectionMode === 'schedule'
+              ? await schedulesStore().list({ prefix: `${t.id}/` })
+              : await subsStore().list({ prefix: `${t.id}/` });
+          return {
+            id: t.id,
+            title: t.notice?.title || '未命名通知',
+            deadline: t.notice?.deadline || '',
+            deadlineAt: t.deadlineAt || '',
+            collectionMode: t.collectionMode,
+            sourceFileName: t.sourceFileName || '',
+            updatedAt: t.updatedAt || t.createdAt || '',
+            submissionCount: subBlobs.length,
+            rosterCount: Array.isArray(t.roster) ? t.roster.length : 0,
+            closed: Boolean(t.closed),
+          };
+        })
+      );
+      summaries.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+      return json({
+        ok: true,
+        workspace: { displayName: ws?.displayName || owned[0]?.notice?.sender || '通知发起人' },
+        tasks: summaries,
+      });
     }
 
     // ---------- 发起人：发布 ----------

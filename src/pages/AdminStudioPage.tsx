@@ -51,6 +51,7 @@ import {
   CheckCircle2,
   RotateCcw,
   Compass,
+  LogOut,
 } from 'lucide-react';
 import { NoticeData, LLMConfig, PosterTheme } from '../types/notice';
 import { FormField, FormFieldType, FormSubmission } from '../types/form';
@@ -96,6 +97,7 @@ import {
   fetchAdminSubmissions,
   fetchAdminVoteSummary,
   listTasks,
+  loginWorkspace,
   publishTask,
   unbindAdminMember,
   updateAdminSubmission,
@@ -106,6 +108,7 @@ import { PosterView } from '../components/PosterView';
 import { VideoStudioView } from '../components/VideoStudioView';
 import { WanWeiLogo } from '../components/WanWeiLogo';
 import { WelcomeRitualModal } from '../components/WelcomeRitualModal';
+import { InitiatorAuthGate } from '../components/InitiatorAuthGate';
 import { StudentTaskPage } from './StudentTaskPage';
 
 type WizardStep = 1 | 2 | 3;
@@ -116,6 +119,32 @@ const SAVED_ROSTERS_KEY = 'nv_saved_class_rosters';
 const ADMIN_DRAFT_KEY = 'nv_admin_draft_v1';
 const ADMIN_KEYCHAIN_KEY = 'nv_admin_keychain_v1';
 const WELCOME_SEEN_KEY = 'nv_welcome_seen_v1';
+const GLOBAL_WORKSPACE_KEY = 'nv_global_workspace_v1';
+
+interface GlobalWorkspaceSession {
+  passcode: string;
+  displayName: string;
+}
+
+function loadGlobalWorkspace(): GlobalWorkspaceSession | null {
+  try {
+    const raw = localStorage.getItem(GLOBAL_WORKSPACE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.passcode ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveGlobalWorkspace(ws: GlobalWorkspaceSession | null) {
+  try {
+    if (!ws) localStorage.removeItem(GLOBAL_WORKSPACE_KEY);
+    else localStorage.setItem(GLOBAL_WORKSPACE_KEY, JSON.stringify(ws));
+  } catch {
+    // ignore
+  }
+}
 
 interface KeychainEntry {
   title: string;
@@ -225,7 +254,12 @@ export const AdminStudioPage: React.FC = () => {
     buildFieldsForMode('info', parseNoticeLocally(''))
   );
   const [imageNamingRule, setImageNamingRule] = useState<ImageNamingRule>('seq_id_name');
-  const [adminPasscode, setAdminPasscode] = useState<string>('');
+  const [globalWorkspace, setGlobalWorkspace] = useState<GlobalWorkspaceSession | null>(
+    loadGlobalWorkspace
+  );
+  const [adminPasscode, setAdminPasscode] = useState<string>(
+    () => loadGlobalWorkspace()?.passcode || ''
+  );
   const [rosterText, setRosterText] = useState<string>('');
   const [deadlineAt, setDeadlineAt] = useState<string>('');
   const [templateXlsxBase64, setTemplateXlsxBase64] = useState<string>('');
@@ -501,9 +535,55 @@ export const AdminStudioPage: React.FC = () => {
   // 分享地址基址（本地运行时自动换局域网 IP，公网部署时自动用域名）
   const [shareBase, setShareBase] = useState<string>(window.location.origin);
 
-  const refreshTaskList = async () => {
+  const refreshTaskList = async (passcodeOverride?: string) => {
+    const code = (passcodeOverride ?? globalWorkspace?.passcode ?? '').trim();
+    if (code) {
+      try {
+        const res = await loginWorkspace(code);
+        if (res.ok) {
+          setTaskList(res.tasks);
+          return;
+        }
+      } catch {
+        // fallback below
+      }
+    }
     const items = await listTasks();
     setTaskList(items);
+  };
+
+  // 一键直接打开当前全局口令名下的任意历史通知（免逐条重输口令）
+  const handleQuickOpenTask = async (t: NoticeTaskSummary) => {
+    const code = (globalWorkspace?.passcode || loadKeychain()[t.id]?.passcode || '').trim();
+    if (!code) {
+      setUnlockTarget(t);
+      setUnlockInput('');
+      setUnlockError('');
+      return;
+    }
+    try {
+      await handleRefreshSubmissions(t.id, code);
+      setAdminPasscode(code);
+      saveActiveSession(t.id, code);
+      setShowHistoryDrawer(false);
+      setStep(3);
+    } catch {
+      setUnlockTarget(t);
+      setUnlockInput('');
+      setUnlockError('该条历史通知使用了独立口令，请手动输入');
+    }
+  };
+
+  const handleLogoutWorkspace = () => {
+    saveGlobalWorkspace(null);
+    clearActiveSession();
+    setGlobalWorkspace(null);
+    setAdminPasscode('');
+    setActiveTask(null);
+    setTaskList([]);
+    setStep(1);
+    setShowHistoryDrawer(false);
+    setStatusNote('');
   };
 
   useEffect(() => {
@@ -1599,6 +1679,18 @@ export const AdminStudioPage: React.FC = () => {
           </nav>
 
           <div className="flex items-center gap-2">
+            {globalWorkspace && (
+              <button
+                type="button"
+                onClick={handleLogoutWorkspace}
+                className="apple-tap px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                title="点击退出当前全局口令或切换发起人"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-slate-500" />
+                <span className="max-w-[90px] truncate">{globalWorkspace.displayName}</span>
+                <LogOut className="w-3 h-3 text-slate-400" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowWelcomeRitual(true)}
@@ -1677,11 +1769,7 @@ export const AdminStudioPage: React.FC = () => {
                   {taskList.slice(0, 3).map((t) => (
                     <button
                       key={t.id}
-                      onClick={() => {
-                        setUnlockTarget(t);
-                        setUnlockInput('');
-                        setUnlockError('');
-                      }}
+                      onClick={() => handleQuickOpenTask(t)}
                       className="px-3 py-1 rounded-full bg-slate-100 hover:bg-slate-200/80 text-slate-800 text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer"
                     >
                       <span className="max-w-[160px] truncate">{t.title}</span>
@@ -4448,6 +4536,33 @@ export const AdminStudioPage: React.FC = () => {
         </div>
       )}
 
+      {/* 新/老发起人身份引导与全局管理口令登录门禁 */}
+      <InitiatorAuthGate
+        open={!globalWorkspace && !showWelcomeRitual}
+        onAuthenticated={({ passcode, displayName, tasks, isNew }) => {
+          const ws = { passcode, displayName };
+          saveGlobalWorkspace(ws);
+          setGlobalWorkspace(ws);
+          setAdminPasscode(passcode);
+          setTaskList(tasks);
+          if (displayName && displayName !== '通知发起人') {
+            setNotice((prev) =>
+              prev.sender === '通知发布老师' ? { ...prev, sender: displayName } : prev
+            );
+          }
+          if (isNew) {
+            setStatusNote(`已为你创建专属全局管理口令！以后发布的所有通知都会自动归档到你的名下。`);
+          } else {
+            setStatusNote(
+              tasks.length > 0
+                ? `欢迎回来，${displayName}！已为你同步名下全部 ${tasks.length} 条历史通知（点击顶部或右上角「已发记录」即可直接查看）`
+                : `欢迎回来，${displayName}！全局管理口令已解锁，可直接新建通知。`
+            );
+            if (tasks.length > 0) setShowHistoryDrawer(true);
+          }
+        }}
+      />
+
       {/* 首次访问仪式感开场导览（也可点击顶部「功能导览」随时重温） */}
       <WelcomeRitualModal
         open={showWelcomeRitual}
@@ -4615,12 +4730,7 @@ export const AdminStudioPage: React.FC = () => {
                       </div>
                     </div>
                     <button
-                      onClick={() => {
-                        setUnlockTarget(t);
-                        const kc = loadKeychain()[t.id];
-                        setUnlockInput(kc?.passcode || '');
-                        setUnlockError('');
-                      }}
+                      onClick={() => handleQuickOpenTask(t)}
                       className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 text-xs font-semibold shrink-0 transition cursor-pointer"
                     >
                       查看

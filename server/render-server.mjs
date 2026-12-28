@@ -16,7 +16,13 @@ const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
 const SUBMISSIONS_FILE = path.join(DATA_DIR, 'submissions.json');
 const READS_FILE = path.join(DATA_DIR, 'reads.json');
 const BINDINGS_FILE = path.join(DATA_DIR, 'bindings.json');
+const WORKSPACES_FILE = path.join(DATA_DIR, 'workspaces.json');
 const PORT = Number(process.env.RENDER_PORT || 3456);
+
+const WEAK_PASSCODES = new Set([
+  '123456', '654321', '000000', '111111', '222222', '333333', '444444',
+  '555555', '666666', '777777', '888888', '999999', '12345678', 'abcdef', 'password',
+]);
 
 let cachedBundleLocation = null;
 
@@ -26,6 +32,7 @@ function ensureDataFiles() {
   if (!fs.existsSync(SUBMISSIONS_FILE)) fs.writeFileSync(SUBMISSIONS_FILE, '[]', 'utf8');
   if (!fs.existsSync(READS_FILE)) fs.writeFileSync(READS_FILE, '[]', 'utf8');
   if (!fs.existsSync(BINDINGS_FILE)) fs.writeFileSync(BINDINGS_FILE, '[]', 'utf8');
+  if (!fs.existsSync(WORKSPACES_FILE)) fs.writeFileSync(WORKSPACES_FILE, '[]', 'utf8');
 }
 
 function readJsonFile(filePath) {
@@ -153,6 +160,91 @@ const server = http.createServer(async (req, res) => {
 
   if (pathname === '/api/health' && req.method === 'GET') {
     sendJson(res, 200, { ok: true, browser: findLocalBrowser() || 'remotion-default' });
+    return;
+  }
+
+  // 发起人全局工作空间：新发起人注册专属全局口令
+  if (pathname === '/api/admin/workspace/register' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const code = String(body.passcode || '').trim();
+      const displayName = String(body.displayName || '').trim().slice(0, 24);
+      if (code.length < 6) {
+        sendJson(res, 400, { ok: false, error: '管理口令至少需要 6 位字符' });
+        return;
+      }
+      if (WEAK_PASSCODES.has(code.toLowerCase())) {
+        sendJson(res, 400, { ok: false, error: '该口令过于简单容易与他人重复，请设置专属组合（如姓名缩写+数字）' });
+        return;
+      }
+      const pHash = hashPasscode(code);
+      const allWs = readJsonFile(WORKSPACES_FILE);
+      const allTasks = readJsonFile(TASKS_FILE);
+      if (allWs.some((w) => w.passcodeHash === pHash) || allTasks.some((t) => t.adminPasscodeHash === pHash)) {
+        sendJson(res, 409, {
+          ok: false,
+          exists: true,
+          error: '该管理口令已被使用。若这是你之前设过的口令，请点「老发起人登录」直接进入！',
+        });
+        return;
+      }
+      const ws = {
+        passcodeHash: pHash,
+        displayName: displayName || '通知发起人',
+        createdAt: new Date().toLocaleString('zh-CN', { hour12: false }),
+      };
+      allWs.push(ws);
+      writeJsonFile(WORKSPACES_FILE, allWs);
+      sendJson(res, 200, { ok: true, workspace: { displayName: ws.displayName }, tasks: [] });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+    return;
+  }
+
+  // 发起人全局工作空间：老发起人凭全局口令总览全部历史通知
+  if (pathname === '/api/admin/workspace/login' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const code = String(body.passcode || passcodeHeader || '').trim();
+      if (code.length < 4) {
+        sendJson(res, 400, { ok: false, error: '请输入你的全局管理口令' });
+        return;
+      }
+      const pHash = hashPasscode(code);
+      const ws = readJsonFile(WORKSPACES_FILE).find((w) => w.passcodeHash === pHash);
+      const allTasks = readJsonFile(TASKS_FILE);
+      const owned = allTasks.filter((t) => t.adminPasscodeHash === pHash);
+      if (!ws && owned.length === 0) {
+        sendJson(res, 404, {
+          ok: false,
+          error: '未找到该口令对应的工作空间或历史通知，请检查口令或选择「我是新发起人」创建。',
+        });
+        return;
+      }
+      const allSubs = readJsonFile(SUBMISSIONS_FILE);
+      const summaries = owned
+        .map((t) => ({
+          id: t.id,
+          title: t.notice?.title || '未命名通知',
+          deadline: t.notice?.deadline || '',
+          deadlineAt: t.deadlineAt || '',
+          collectionMode: t.collectionMode,
+          sourceFileName: t.sourceFileName || '',
+          updatedAt: t.updatedAt || t.createdAt || '',
+          submissionCount: allSubs.filter((s) => s.noticeId === t.id).length,
+          rosterCount: Array.isArray(t.roster) ? t.roster.length : 0,
+          closed: Boolean(t.closed),
+        }))
+        .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+      sendJson(res, 200, {
+        ok: true,
+        workspace: { displayName: ws?.displayName || owned[0]?.notice?.sender || '通知发起人' },
+        tasks: summaries,
+      });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
     return;
   }
 
