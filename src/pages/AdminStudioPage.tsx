@@ -18,7 +18,6 @@ import {
   Trash2,
   Plus,
   ImagePlus,
-  Film,
   RefreshCw,
   Loader2,
   X,
@@ -53,8 +52,8 @@ import {
   Compass,
   LogOut,
 } from 'lucide-react';
-import { NoticeData, LLMConfig, PosterTheme } from '../types/notice';
-import { FormField, FormFieldType, FormSubmission } from '../types/form';
+import { NoticeData, LLMConfig } from '../types/notice';
+import { FormField, FormFieldType, FormSubmission, FormatNormalizeRule } from '../types/form';
 import {
   ChainConfig,
   ChainEntry,
@@ -104,8 +103,7 @@ import {
   updateTask,
 } from '../utils/taskApi';
 import { recognizeNoticeImage } from '../utils/ocrHelper';
-import { PosterView } from '../components/PosterView';
-import { VideoStudioView } from '../components/VideoStudioView';
+import { FORMAT_RULE_LABELS } from '../utils/formatNormalizer';
 import { WanWeiLogo } from '../components/WanWeiLogo';
 import { WelcomeRitualModal } from '../components/WelcomeRitualModal';
 import { InitiatorAuthGate } from '../components/InitiatorAuthGate';
@@ -519,8 +517,6 @@ export const AdminStudioPage: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [autoPoll, setAutoPoll] = useState(true);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
-
-  const [extraModal, setExtraModal] = useState<'none' | 'poster' | 'video'>('none');
 
   // 历史任务与跨设备管理
   const [taskList, setTaskList] = useState<NoticeTaskSummary[]>([]);
@@ -2926,6 +2922,47 @@ export const AdminStudioPage: React.FC = () => {
                           </div>
                         )}
 
+                        {/* 发起人可编辑：填写格式条件（显示在同学输入框正下方）+ 一键规范规则 */}
+                        {f.type !== 'image' && f.type !== 'file' && f.type !== 'signature' && (
+                          <div className="pl-7 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <span className="shrink-0">格式要求：</span>
+                            <input
+                              value={f.helperText || ''}
+                              onChange={(e) =>
+                                setFields((prev) =>
+                                  prev.map((x) =>
+                                    x.id === f.id ? { ...x, helperText: e.target.value } : x
+                                  )
+                                )
+                              }
+                              placeholder="填给同学看的格式说明（如：用英文分号 ; 隔开 / 直接填 2026）"
+                              className="flex-1 min-w-[160px] px-2.5 py-1 rounded-xl border border-slate-200 bg-white text-[11px] text-slate-800"
+                            />
+                            {f.type !== 'select' && f.type !== 'checkbox' && f.type !== 'date' && (
+                              <select
+                                value={f.formatRule || (f.type === 'semicolon_list' ? 'semicolon' : 'none')}
+                                onChange={(e) =>
+                                  setFields((prev) =>
+                                    prev.map((x) =>
+                                      x.id === f.id
+                                        ? { ...x, formatRule: e.target.value as FormatNormalizeRule }
+                                        : x
+                                    )
+                                  )
+                                }
+                                title="同学点「一键规范格式」时按此规则自动规整"
+                                className="px-2 py-1 rounded-xl border border-slate-200 bg-white text-[11px] text-slate-700"
+                              >
+                                {(Object.keys(FORMAT_RULE_LABELS) as FormatNormalizeRule[]).map((rk) => (
+                                  <option key={rk} value={rk}>
+                                    规范：{FORMAT_RULE_LABELS[rk]}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+                        )}
+
                         {(f.type === 'text' || f.type === 'textarea') && (
                           <div className="pl-7 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
                             <span>字数上限：</span>
@@ -2961,7 +2998,7 @@ export const AdminStudioPage: React.FC = () => {
                           const chosenParent = selectParents.find((p) => p.id === f.showWhen?.fieldId);
                           return (
                             <div className="pl-7 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-                              <span>显示条件：</span>
+                              <span>关联显隐：</span>
                               <select
                                 value={f.showWhen?.fieldId || ''}
                                 onChange={(e) => {
@@ -3301,18 +3338,6 @@ export const AdminStudioPage: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={() => setExtraModal('poster')}
-                    className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <ImageIcon className="w-3.5 h-3.5" /> 导出微信群长图
-                  </button>
-                  <button
-                    onClick={() => setExtraModal('video')}
-                    className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Film className="w-3.5 h-3.5" /> 操作短视频
-                  </button>
                   <button
                     onClick={() => {
                       const memo = `通知：${activeTask.notice.title}\n任务编号：${activeTask.id}\n同学链接：${studentUrl}`;
@@ -4646,36 +4671,6 @@ export const AdminStudioPage: React.FC = () => {
                   scheduleConfig: collectionMode === 'schedule' ? scheduleConfig : undefined,
                 }}
               />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 海报/视频弹窗 */}
-      {extraModal !== 'none' && (
-        <div className="apple-backdrop-in fixed inset-0 bg-slate-950/45 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="apple-modal-in bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <span className="text-sm font-bold text-slate-900">
-                {extraModal === 'poster' ? '微信群导流长图（附扫码二维码）' : '操作流程短视频'}
-              </span>
-              <button
-                onClick={() => setExtraModal('none')}
-                className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-5 flex-1 min-h-0 overflow-y-auto">
-              {extraModal === 'poster' ? (
-                <PosterView
-                  notice={notice}
-                  qrCodeDataUrl={qrCodeUrl}
-                  onThemeChange={(theme: PosterTheme) => setNotice({ ...notice, theme })}
-                />
-              ) : (
-                <VideoStudioView notice={notice} />
-              )}
             </div>
           </div>
         </div>

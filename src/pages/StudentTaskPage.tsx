@@ -37,6 +37,7 @@ import {
 } from '../utils/taskApi';
 import { SignaturePad } from '../components/SignaturePad';
 import { WanWeiLogo } from '../components/WanWeiLogo';
+import { normalizeFieldValue, shouldShowNormalizeButton } from '../utils/formatNormalizer';
 
 interface StudentTaskPageProps {
   taskId: string;
@@ -214,6 +215,17 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
   const [readConfirmedName, setReadConfirmedName] = useState('');
   const [readSaving, setReadSaving] = useState(false);
   const [notApplicableReported, setNotApplicableReported] = useState(false);
+  const [normalizedFlashId, setNormalizedFlashId] = useState<string>('');
+
+  const handleApplyNormalize = (field: FormField) => {
+    const cur = formValues[field.id] || '';
+    const fixed = normalizeFieldValue(cur, field);
+    setFormValues((p) => ({ ...p, [field.id]: fixed }));
+    setNormalizedFlashId(field.id);
+    window.setTimeout(() => {
+      setNormalizedFlashId((prev) => (prev === field.id ? '' : prev));
+    }, 1500);
+  };
 
   // 严格身份核验与一机一人锁状态
   const [verifiedName, setVerifiedName] = useState('');
@@ -1549,9 +1561,6 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                     {field.label}
                     {field.required && <span className="text-rose-500 ml-1">*</span>}
                   </label>
-                  {field.helperText && (
-                    <p className="text-[11px] text-slate-400 leading-relaxed">{field.helperText}</p>
-                  )}
 
                   {field.type === 'select' ? (
                     <select
@@ -1743,16 +1752,40 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                     </div>
                   ) : field.type === 'textarea' ? (
                     <div className="space-y-1">
-                      <textarea
-                        rows={3}
-                        maxLength={field.maxLength || undefined}
-                        value={formValues[field.id] || ''}
-                        onChange={(e) =>
-                          setFormValues((p) => ({ ...p, [field.id]: e.target.value }))
-                        }
-                        placeholder={field.placeholder || `请输入${field.label}`}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition resize-y"
-                      />
+                      <div className="flex gap-2 items-start">
+                        <textarea
+                          rows={3}
+                          maxLength={field.maxLength || undefined}
+                          value={formValues[field.id] || ''}
+                          onChange={(e) =>
+                            setFormValues((p) => ({ ...p, [field.id]: e.target.value }))
+                          }
+                          placeholder={field.placeholder || `请输入${field.label}`}
+                          className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition resize-y"
+                        />
+                        {shouldShowNormalizeButton(field) && (
+                          <button
+                            type="button"
+                            onClick={() => handleApplyNormalize(field)}
+                            className={`px-3 py-2.5 rounded-xl text-xs font-medium inline-flex items-center gap-1 shrink-0 transition cursor-pointer ${
+                              normalizedFlashId === field.id
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                            }`}
+                            title="按发起人格式要求一键规整内容"
+                          >
+                            {normalizedFlashId === field.id ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" /> 已规范
+                              </>
+                            ) : (
+                              <>
+                                <Wand2 className="w-3.5 h-3.5" /> 规范格式
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
                       {field.maxLength && field.maxLength > 0 && (
                         <div className="text-right text-[10px] text-slate-400">
                           {(formValues[field.id] || '').length} / {field.maxLength}
@@ -1761,29 +1794,54 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                     </div>
                   ) : (
                     <div className="space-y-1">
-                      <input
-                        type={
-                          field.type === 'date'
-                            ? 'date'
-                            : field.type === 'phone'
-                            ? 'tel'
-                            : field.type === 'number'
-                            ? 'number'
-                            : 'text'
-                        }
-                        readOnly={Boolean(task.strictIdentity && verifiedName && /姓名/.test(field.label))}
-                        maxLength={field.maxLength || undefined}
-                        value={formValues[field.id] || ''}
-                        onChange={(e) =>
-                          setFormValues((p) => ({ ...p, [field.id]: e.target.value }))
-                        }
-                        placeholder={field.placeholder || `请输入${field.label}`}
-                        className={`w-full px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none transition ${
-                          task.strictIdentity && verifiedName && /姓名/.test(field.label)
-                            ? 'border-slate-200 bg-slate-100 text-slate-600 cursor-not-allowed'
-                            : 'border-slate-200 bg-slate-50/50 focus:bg-white text-slate-900 focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400'
-                        }`}
-                      />
+                      <div className="flex gap-2">
+                        <input
+                          type={
+                            field.type === 'date'
+                              ? 'date'
+                              : field.type === 'phone'
+                              ? 'tel'
+                              : field.type === 'number'
+                              ? 'number'
+                              : 'text'
+                          }
+                          readOnly={Boolean(task.strictIdentity && verifiedName && /姓名/.test(field.label))}
+                          maxLength={field.maxLength || undefined}
+                          value={formValues[field.id] || ''}
+                          onChange={(e) =>
+                            setFormValues((p) => ({ ...p, [field.id]: e.target.value }))
+                          }
+                          placeholder={field.placeholder || `请输入${field.label}`}
+                          className={`flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none transition ${
+                            task.strictIdentity && verifiedName && /姓名/.test(field.label)
+                              ? 'border-slate-200 bg-slate-100 text-slate-600 cursor-not-allowed'
+                              : 'border-slate-200 bg-slate-50/50 focus:bg-white text-slate-900 focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400'
+                          }`}
+                        />
+                        {shouldShowNormalizeButton(field) &&
+                          !(task.strictIdentity && verifiedName && /姓名/.test(field.label)) && (
+                            <button
+                              type="button"
+                              onClick={() => handleApplyNormalize(field)}
+                              className={`px-3 rounded-xl text-xs font-medium inline-flex items-center gap-1 shrink-0 transition cursor-pointer ${
+                                normalizedFlashId === field.id
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                              }`}
+                              title="按发起人格式要求一键规整内容"
+                            >
+                              {normalizedFlashId === field.id ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5" /> 已规范
+                                </>
+                              ) : (
+                                <>
+                                  <Wand2 className="w-3.5 h-3.5" /> 规范格式
+                                </>
+                              )}
+                            </button>
+                          )}
+                      </div>
                       {task.strictIdentity && verifiedName && /姓名/.test(field.label) && (
                         <div className="text-[10px] text-slate-400">
                           已锁定本人身份，不可修改替他人代填
@@ -1794,6 +1852,14 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                           {(formValues[field.id] || '').length} / {field.maxLength}
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {/* 输入框正下方醒目展示发起人设置的填写格式要求 */}
+                  {field.helperText && (
+                    <div className="px-3 py-1.5 rounded-xl bg-amber-50/75 border border-amber-200/60 text-[11px] text-amber-900 leading-relaxed flex items-start gap-1.5">
+                      <span className="font-semibold shrink-0">格式要求：</span>
+                      <span>{field.helperText}</span>
                     </div>
                   )}
                 </div>

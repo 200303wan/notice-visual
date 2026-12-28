@@ -13,6 +13,15 @@ export type FormFieldType =
 
 export type FieldSourceKind = 'explicit' | 'inferred' | 'template' | 'manual';
 
+export type FormatNormalizeRule =
+  | 'none'
+  | 'semicolon'
+  | 'comma_cn'
+  | 'digits_only'
+  | 'date_ymd'
+  | 'uppercase'
+  | 'trim_spaces';
+
 export interface FieldCondition {
   /** 依赖的另一个字段 id */
   fieldId: string;
@@ -28,7 +37,10 @@ export interface FormField {
   placeholder?: string;
   defaultValue?: string;
   options?: string[];
+  /** 发起人可编辑的「填写格式要求/条件提示」（展示在同学输入框正下方） */
   helperText?: string;
+  /** 一键规范格式规则（自动按发起人要求规整同学所填内容） */
+  formatRule?: FormatNormalizeRule;
   /** 字段来源标注：原文明确要求 / 系统推测项 / 表格模板列 / 手动添加 */
   source?: FieldSourceKind;
   /** 原文依据或来源说明 */
