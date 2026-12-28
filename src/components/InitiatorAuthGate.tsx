@@ -132,9 +132,9 @@ export const InitiatorAuthGate: React.FC<InitiatorAuthGateProps> = ({ open, onAu
                     <UserPlus className="w-4 h-4" />
                   </div>
                   <div>
-                    <div className="text-sm font-bold">我是新发起人（首次使用）</div>
+                    <div className="text-sm font-bold">我是首次使用</div>
                     <div className="text-[11px] text-white/75 mt-0.5">
-                      设置一个属于自己的全局管理口令后进入工作台
+                      设置专属全局管理口令，开启你的工作台
                     </div>
                   </div>
                 </div>
@@ -155,9 +155,9 @@ export const InitiatorAuthGate: React.FC<InitiatorAuthGateProps> = ({ open, onAu
                     <UserCheck className="w-4 h-4" />
                   </div>
                   <div>
-                    <div className="text-sm font-bold">我之前用过（老发起人登录）</div>
+                    <div className="text-sm font-bold">已有管理口令 · 直接登录</div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
-                      输入全局管理口令，总览并管理我发过的全部通知
+                      输入全局口令，总览并管理你发过的全部通知
                     </div>
                   </div>
                 </div>

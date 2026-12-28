@@ -257,7 +257,7 @@ export default async (req: Request, context: Context) => {
       const hasLegacyTasks = allTasks.some((t) => t.adminPasscodeHash === pHash);
       if (existingWs || hasLegacyTasks) {
         return json(
-          { ok: false, exists: true, error: '该管理口令已被使用。若这是你之前设过的口令，请点「老发起人登录」直接进入！' },
+          { ok: false, exists: true, error: '该管理口令已被使用。若这是你之前设过的口令，请点「已有管理口令 · 直接登录」进入！' },
           409
         );
       }
@@ -282,7 +282,7 @@ export default async (req: Request, context: Context) => {
       const owned = allTasks.filter((t) => t.adminPasscodeHash === pHash);
       if (!ws && owned.length === 0) {
         return json(
-          { ok: false, error: '未找到该口令对应的工作空间或历史通知，请检查口令或选择「我是新发起人」创建。' },
+          { ok: false, error: '未找到该口令对应的工作空间或历史通知，请检查口令或选择「我是首次使用」创建。' },
           404
         );
       }
