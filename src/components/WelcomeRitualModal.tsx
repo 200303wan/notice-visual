@@ -100,8 +100,8 @@ export const WelcomeRitualModal: React.FC<WelcomeRitualModalProps> = ({
             <div key="s0" className="apple-step-enter text-center space-y-6 py-4">
               <div className="relative inline-flex items-center justify-center">
                 <div className="absolute -inset-4 rounded-[28px] bg-gradient-to-tr from-slate-900/10 via-amber-400/15 to-slate-900/5 blur-xl" />
-                <div className="relative p-2.5 rounded-[22px] bg-white shadow-[0_8px_30px_rgba(15,23,42,0.12)] border border-slate-100">
-                  <WanWeiLogo size={64} className="rounded-[15px]" />
+                <div className="relative inline-flex rounded-[22px] shadow-[0_10px_30px_rgba(15,23,42,0.22)]">
+                  <WanWeiLogo size={84} className="rounded-[22px]" />
                 </div>
               </div>
 

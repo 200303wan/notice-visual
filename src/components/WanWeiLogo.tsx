@@ -32,25 +32,25 @@ export const WanWeiLogo: React.FC<WanWeiLogoProps> = ({ size = 34, className = '
           <stop offset="100%" stopColor="#F59E0B" />
         </linearGradient>
       </defs>
-      <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#ww_bg)" />
+      <rect x="0" y="0" width="64" height="64" rx="16" fill="url(#ww_bg)" />
       <rect
-        x="2.75"
-        y="2.75"
-        width="58.5"
-        height="58.5"
+        x="0.75"
+        y="0.75"
+        width="62.5"
+        height="62.5"
         rx="15.25"
         stroke="white"
         strokeOpacity="0.14"
         strokeWidth="1.5"
       />
       <path
-        d="M15 24L22.2 44.5L32 28.5L41.8 44.5L49 24"
+        d="M14 23.5L21.8 45.5L32 28.5L42.2 45.5L50 23.5"
         stroke="#FFFFFF"
-        strokeWidth="4.4"
+        strokeWidth="4.6"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <circle cx="32" cy="17.5" r="3.6" fill="url(#ww_spark)" />
+      <circle cx="32" cy="16.5" r="3.8" fill="url(#ww_spark)" />
     </svg>
   );
 };

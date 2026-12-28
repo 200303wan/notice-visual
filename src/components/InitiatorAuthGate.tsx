@@ -116,8 +116,8 @@ export const InitiatorAuthGate: React.FC<InitiatorAuthGateProps> = ({
         <div className="flex-1 min-h-0 overflow-y-auto p-7 sm:p-8 space-y-6">
           {/* 顶部品牌区 */}
           <div className="text-center space-y-2.5">
-            <div className="inline-flex p-2 rounded-[18px] bg-white shadow-[0_6px_24px_rgba(15,23,42,0.1)] border border-slate-100">
-              <WanWeiLogo size={46} className="rounded-[12px]" />
+            <div className="inline-flex rounded-[16px] shadow-[0_8px_24px_rgba(15,23,42,0.18)]">
+              <WanWeiLogo size={62} className="rounded-[16px]" />
             </div>
             <div>
               <h2 className="text-lg font-bold tracking-tight text-slate-950">
