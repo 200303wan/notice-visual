@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, KeyRound, Loader2, ShieldCheck, UserCheck, UserPlus } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, KeyRound, Loader2, ShieldCheck, UserCheck, UserPlus, X } from 'lucide-react';
 import { WanWeiLogo } from './WanWeiLogo';
 import { NoticeTaskSummary } from '../types/task';
 import { loginWorkspace, registerWorkspace } from '../utils/taskApi';
 
 interface InitiatorAuthGateProps {
   open: boolean;
+  onClose: () => void;
   onAuthenticated: (params: {
     passcode: string;
     displayName: string;
@@ -14,13 +15,26 @@ interface InitiatorAuthGateProps {
   }) => void;
 }
 
-export const InitiatorAuthGate: React.FC<InitiatorAuthGateProps> = ({ open, onAuthenticated }) => {
+export const InitiatorAuthGate: React.FC<InitiatorAuthGateProps> = ({
+  open,
+  onClose,
+  onAuthenticated,
+}) => {
   const [mode, setMode] = useState<'choose' | 'new' | 'returning'>('choose');
   const [displayName, setDisplayName] = useState('');
   const [passcode, setPasscode] = useState('');
   const [confirmCode, setConfirmCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -89,7 +103,16 @@ export const InitiatorAuthGate: React.FC<InitiatorAuthGateProps> = ({ open, onAu
 
   return (
     <div className="apple-backdrop-in fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-xl flex items-center justify-center p-4">
-      <div className="apple-modal-in w-full max-w-md max-h-[90vh] max-h-[90dvh] flex flex-col rounded-[30px] bg-white/95 border border-white/70 shadow-[0_28px_80px_rgba(15,23,42,0.24)] overflow-hidden">
+      <div className="apple-modal-in relative w-full max-w-md max-h-[90vh] max-h-[90dvh] flex flex-col rounded-[30px] bg-white/95 border border-white/70 shadow-[0_28px_80px_rgba(15,23,42,0.24)] overflow-hidden">
+        <button
+          type="button"
+          onClick={onClose}
+          title="关闭窗口"
+          aria-label="关闭"
+          className="absolute top-4 right-4 z-10 w-8 h-8 rounded-full bg-slate-100/90 hover:bg-slate-200 text-slate-500 hover:text-slate-900 flex items-center justify-center transition cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
         <div className="flex-1 min-h-0 overflow-y-auto p-7 sm:p-8 space-y-6">
           {/* 顶部品牌区 */}
           <div className="text-center space-y-2.5">
