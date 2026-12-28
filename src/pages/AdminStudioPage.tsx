@@ -1101,10 +1101,12 @@ export const AdminStudioPage: React.FC = () => {
 
   // 发布或更新任务
   const handlePublishOrUpdate = async () => {
-    if (adminPasscode.trim().length < 6) {
+    const effectivePasscode = (globalWorkspace?.passcode || adminPasscode).trim();
+    if (effectivePasscode.length < 6) {
       alert('请设置至少 6 位管理口令（仅用于你自己查看汇总与修改通知）');
       return;
     }
+    if (effectivePasscode !== adminPasscode) setAdminPasscode(effectivePasscode);
     setPublishing(true);
     try {
       const lockedNotice: NoticeData = { ...notice, rawText: rawText.trim() || notice.rawText };
@@ -1141,7 +1143,7 @@ export const AdminStudioPage: React.FC = () => {
           : undefined;
 
       if (activeTask) {
-        const updated = await updateTask(activeTask.id, adminPasscode.trim(), {
+        const updated = await updateTask(activeTask.id, effectivePasscode, {
           notice: lockedNotice,
           collectionMode,
           sourceFileName,
@@ -1160,8 +1162,8 @@ export const AdminStudioPage: React.FC = () => {
           lockDevice: strictIdentity ? lockDevice : false,
         });
         setActiveTask(updated);
-        saveActiveSession(updated.id, adminPasscode.trim());
-        saveToKeychain(updated.id, updated.notice.title, adminPasscode.trim());
+        saveActiveSession(updated.id, effectivePasscode);
+        saveToKeychain(updated.id, updated.notice.title, effectivePasscode);
         setStatusNote('修改已保存，同学端链接内容已实时同步');
       } else {
         const { task } = await publishTask({
@@ -1181,11 +1183,16 @@ export const AdminStudioPage: React.FC = () => {
           scheduleConfig: cleanScheduleConfig,
           strictIdentity,
           lockDevice: strictIdentity ? lockDevice : false,
-          adminPasscode: adminPasscode.trim(),
+          adminPasscode: effectivePasscode,
         });
         setActiveTask(task);
-        saveActiveSession(task.id, adminPasscode.trim());
-        saveToKeychain(task.id, task.notice.title, adminPasscode.trim());
+        if (!globalWorkspace) {
+          const ws = { passcode: effectivePasscode, displayName: lockedNotice.sender || '通知发起人' };
+          saveGlobalWorkspace(ws);
+          setGlobalWorkspace(ws);
+        }
+        saveActiveSession(task.id, effectivePasscode);
+        saveToKeychain(task.id, task.notice.title, effectivePasscode);
         setSubmissions([]);
         setChainEntries([]);
         setScheduleItems([]);
@@ -1202,9 +1209,9 @@ export const AdminStudioPage: React.FC = () => {
         );
         setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
         handleClearDraft();
-        setStatusNote('发布成功！直接复制链接或二维码发到群里即可');
+        setStatusNote('发布成功！已自动归档至你的「已发记录」，直接复制链接或二维码发到群里即可');
       }
-      await refreshTaskList();
+      await refreshTaskList(effectivePasscode);
       setStep(3);
     } catch (err) {
       alert(err instanceof Error ? err.message : '发布失败');
@@ -3166,13 +3173,28 @@ export const AdminStudioPage: React.FC = () => {
                 <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-2 flex-1 min-w-[200px]">
                     <Lock className="w-4 h-4 text-slate-400 shrink-0" />
-                    <input
-                      type="text"
-                      value={adminPasscode}
-                      onChange={(e) => setAdminPasscode(e.target.value)}
-                      placeholder="设置 6 位以上管理口令（仅你用来看汇总）"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white text-sm font-mono focus:outline-none focus:border-slate-400"
-                    />
+                    {globalWorkspace ? (
+                      <div className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 text-xs text-emerald-800 font-medium flex items-center justify-between gap-2">
+                        <span>
+                          已自动绑定全局口令 · 发布后归档至「{globalWorkspace.displayName}」的已发记录
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowAuthGate(true)}
+                          className="text-emerald-700 hover:text-emerald-950 underline shrink-0 cursor-pointer"
+                        >
+                          切换
+                        </button>
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        value={adminPasscode}
+                        onChange={(e) => setAdminPasscode(e.target.value)}
+                        placeholder="设置 6 位以上管理口令（仅你用来看汇总）"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/60 focus:bg-white text-sm font-mono focus:outline-none focus:border-slate-400"
+                      />
+                    )}
                   </div>
                   <button
                     type="button"

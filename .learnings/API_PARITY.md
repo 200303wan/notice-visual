@@ -11,3 +11,14 @@
 1. **双端同步铁律**：今后凡在 `netlify/functions/api.mts` 新增、修改或删除任何 `/api/*` 路由或字段（如 `closed`、`reviewStatus`、`strictIdentity`、`reads`、`bindings`），**必须在同一轮提交内同步更新 `server/render-server.mjs`**。
 2. **全 JSON 响应铁律**：`server/render-server.mjs` 与 `netlify/functions/api.mts` 的所有 `/api/*` 路由（含 404/403/500 兜底分支）一律必须返回合法 JSON `{ ok: false, error: '...' }`，严禁返回纯文本。
 3. **发版前双端冒烟检查**：新增接口后需验证本地服务（`:3456`）与云端函数（`api.mts`）均可返回预期状态码与 JSON。
+
+---
+
+## 事故记录（2026-12-28 #2：已发记录缺失）
+- **现象**：用户已登录全局口令（如 `万总`），发布完新通知后，「已发记录」里看不到刚发的那条通知。
+- **根因**：
+  1. `globalWorkspace.passcode`（用于拉取已发记录）与第 2 步底部发布栏的 `adminPasscode` 输入框是两套独立状态；
+  2. 如果用户在第 2 步底部无意中修改或残留了另一个口令，新任务会归档到另一个口令哈希名下，导致当前全局工作空间的「已发记录」查不到它。
+- **防复发铁律（单一信源原则）**：
+  - 凡已登录全局工作空间，发布与更新任务必须统一强制使用 `globalWorkspace.passcode`（UI 显示为已绑定全局口令状态条，禁止手改失配），且发布后立即以该同一口令刷新 `refreshTaskList(effectivePasscode)`。
+
