@@ -249,6 +249,7 @@ const server = http.createServer(async (req, res) => {
         imageNamingRule: body.imageNamingRule ?? tasks[idx].imageNamingRule,
         roster: Array.isArray(body.roster) ? body.roster : tasks[idx].roster,
         deadlineAt: body.deadlineAt !== undefined ? body.deadlineAt : tasks[idx].deadlineAt,
+        closed: body.closed !== undefined ? Boolean(body.closed) : Boolean(tasks[idx].closed),
         strictIdentity:
           body.strictIdentity !== undefined ? Boolean(body.strictIdentity) : Boolean(tasks[idx].strictIdentity),
         templateXlsxBase64:
@@ -285,6 +286,66 @@ const server = http.createServer(async (req, res) => {
     }
     const subs = readJsonFile(SUBMISSIONS_FILE).filter((s) => s.noticeId === taskId);
     sendJson(res, 200, { ok: true, task: stripSecret(task), items: subs });
+    return;
+  }
+
+  // 发起人彻底删除任务及全部关联数据
+  const adminDelTaskMatch = pathname.match(/^\/api\/admin\/tasks\/([^/]+)$/);
+  if (adminDelTaskMatch && req.method === 'DELETE') {
+    const taskId = decodeURIComponent(adminDelTaskMatch[1]);
+    const tasks = readJsonFile(TASKS_FILE);
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) {
+      sendJson(res, 404, { ok: false, error: '任务不存在' });
+      return;
+    }
+    if (!passcodeHeader || hashPasscode(passcodeHeader) !== task.adminPasscodeHash) {
+      sendJson(res, 403, { ok: false, error: '管理口令错误，无权删除！' });
+      return;
+    }
+    writeJsonFile(TASKS_FILE, tasks.filter((t) => t.id !== taskId));
+    writeJsonFile(SUBMISSIONS_FILE, readJsonFile(SUBMISSIONS_FILE).filter((s) => s.noticeId !== taskId));
+    writeJsonFile(READS_FILE, readJsonFile(READS_FILE).filter((r) => r.taskId !== taskId));
+    writeJsonFile(BINDINGS_FILE, readJsonFile(BINDINGS_FILE).filter((b) => b.taskId !== taskId));
+    sendJson(res, 200, { ok: true });
+    return;
+  }
+
+  // 发起人行内修改提交记录 & 审核通过 / 退回补填
+  const adminPutSubMatch = pathname.match(/^\/api\/admin\/tasks\/([^/]+)\/submissions\/([^/]+)$/);
+  if (adminPutSubMatch && req.method === 'PUT') {
+    try {
+      const taskId = decodeURIComponent(adminPutSubMatch[1]);
+      const subId = decodeURIComponent(adminPutSubMatch[2]);
+      const tasks = readJsonFile(TASKS_FILE);
+      const task = tasks.find((t) => t.id === taskId);
+      if (!task) {
+        sendJson(res, 404, { ok: false, error: '任务不存在' });
+        return;
+      }
+      if (!passcodeHeader || hashPasscode(passcodeHeader) !== task.adminPasscodeHash) {
+        sendJson(res, 403, { ok: false, error: '管理口令错误，无权修改！' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const all = readJsonFile(SUBMISSIONS_FILE);
+      const idx = all.findIndex((s) => s.noticeId === taskId && s.id === subId);
+      if (idx === -1) {
+        sendJson(res, 404, { ok: false, error: '提交记录不存在' });
+        return;
+      }
+      const updated = {
+        ...all[idx],
+        values: { ...(all[idx].values || {}), ...(body.values || {}) },
+        reviewStatus: body.reviewStatus !== undefined ? body.reviewStatus : all[idx].reviewStatus,
+        reviewNote: body.reviewNote !== undefined ? body.reviewNote : all[idx].reviewNote,
+      };
+      all[idx] = updated;
+      writeJsonFile(SUBMISSIONS_FILE, all);
+      sendJson(res, 200, { ok: true, item: updated });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
     return;
   }
 
@@ -625,8 +686,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-  res.end('Not Found');
+  sendJson(res, 404, { ok: false, error: `接口不存在：${req.method} ${pathname}` });
 });
 
 server.listen(PORT, () => {
