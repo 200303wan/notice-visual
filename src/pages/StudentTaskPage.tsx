@@ -457,7 +457,9 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
             </div>
             <h2 className="text-base font-bold text-slate-900">{task.notice.title}</h2>
             <p className="text-xs text-slate-500 leading-relaxed">
-              发起人已开启「仅限名单 · 一机一人防代填」，首次扫码认领本人身份后即自动记为已读，以后再看新通知免输入直接进。
+              {task.lockDevice
+                ? '发起人已开启「仅限名单 + 一机一人设备锁」，首次核验本人身份后即自动记为已读，以后再看新通知免输入直接进。'
+                : '发起人已开启「仅限名单内成员参与」，核验本人身份后即可阅读与填报（支持本人在手机和电脑交替打开）。'}
             </p>
           </div>
 
@@ -506,7 +508,9 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
           </button>
 
           <div className="text-center text-[11px] text-slate-400">
-            一机一人锁定，禁止他人手机代读或代交
+            {task.lockDevice
+              ? '一机一人锁定，禁止他人手机代读或代交'
+              : '仅限名单成员进入，支持本人手机与电脑交替使用'}
           </div>
         </form>
       </div>
@@ -951,7 +955,9 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                   <span className="inline-flex items-center gap-1.5 font-medium">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                     {task.strictIdentity && verifiedName
-                      ? `本人身份已锁定并已读 · ${verifiedName}（一机一人）`
+                      ? task.lockDevice
+                        ? `本人身份已锁定并已读 · ${verifiedName}（一机一人）`
+                        : `已核验名单身份并已读 · ${verifiedName}`
                       : `已向发起人回执「已读」· ${readConfirmedName}`}
                   </span>
                   {!(task.strictIdentity && verifiedName) && (

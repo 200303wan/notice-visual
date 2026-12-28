@@ -62,28 +62,35 @@ async function verifyAndBindIdentity(
     bindingsStore().get(dKey, { type: 'json' }),
   ])) as [Task | null, Task | null];
 
-  if (pRec && pRec.token !== token) {
-    return {
-      ok: false,
-      status: 403,
-      error: `「${matchedName}」已绑定至本人常用手机，禁止他人设备代读或代交！如本人换新手机，请联系发起人重置绑定。`,
-    };
-  }
-  if (dRec && dRec.name.toLowerCase() !== matchedName.toLowerCase()) {
-    return {
-      ok: false,
-      status: 403,
-      error: `当前手机已绑定「${dRec.name}」，同一设备不可切换替「${matchedName}」代读或代交！`,
-    };
+  if (task.lockDevice) {
+    if (pRec && pRec.token !== token) {
+      return {
+        ok: false,
+        status: 403,
+        error: `「${matchedName}」已绑定至本人常用手机，禁止他人设备代读或代交！如本人换新手机，请联系发起人重置绑定。`,
+      };
+    }
+    if (dRec && dRec.name.toLowerCase() !== matchedName.toLowerCase()) {
+      return {
+        ok: false,
+        status: 403,
+        error: `当前手机已绑定「${dRec.name}」，同一设备不可切换替「${matchedName}」代读或代交！`,
+      };
+    }
   }
 
   const boundAt = pRec?.boundAt || nowText();
-  if (!pRec || !dRec) {
-    const rec = { name: matchedName, token, boundAt, createdMs: Date.now() };
-    await Promise.all([
-      bindingsStore().setJSON(pKey, rec),
-      bindingsStore().setJSON(dKey, rec),
-    ]);
+  const rec = { name: matchedName, token, boundAt, createdMs: Date.now() };
+  if (task.lockDevice) {
+    if (!pRec || !dRec) {
+      await Promise.all([
+        bindingsStore().setJSON(pKey, rec),
+        bindingsStore().setJSON(dKey, rec),
+      ]);
+    }
+  } else {
+    // 仅限名单、不锁设备模式：允许本人手机/电脑交替打开，只记录当前设备最近核验的本人身份
+    await bindingsStore().setJSON(dKey, rec);
   }
   return { ok: true, matchedName, boundAt };
 }
@@ -252,6 +259,7 @@ export default async (req: Request, context: Context) => {
         chainConfig: body.chainConfig || undefined,
         scheduleConfig: body.scheduleConfig || undefined,
         strictIdentity: Boolean(body.strictIdentity),
+        lockDevice: Boolean(body.lockDevice),
       };
       await tasksStore().setJSON(id, task);
       return json({ ok: true, task: stripSecret(task) });
@@ -288,6 +296,8 @@ export default async (req: Request, context: Context) => {
         closed: body.closed !== undefined ? Boolean(body.closed) : Boolean(task.closed),
         strictIdentity:
           body.strictIdentity !== undefined ? Boolean(body.strictIdentity) : Boolean(task.strictIdentity),
+        lockDevice:
+          body.lockDevice !== undefined ? Boolean(body.lockDevice) : Boolean(task.lockDevice),
       };
       await tasksStore().setJSON(id, updated);
       return json({ ok: true, task: stripSecret(updated) });

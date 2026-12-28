@@ -292,6 +292,7 @@ export const AdminStudioPage: React.FC = () => {
   const [totalViews, setTotalViews] = useState<number>(0);
   const [copiedUnreadChaser, setCopiedUnreadChaser] = useState(false);
   const [strictIdentity, setStrictIdentity] = useState<boolean>(false);
+  const [lockDevice, setLockDevice] = useState<boolean>(false);
   const [deviceBindings, setDeviceBindings] = useState<DeviceBinding[]>([]);
   const [showRosterEditor, setShowRosterEditor] = useState<boolean>(false);
   const [rosterDraftText, setRosterDraftText] = useState<string>('');
@@ -542,6 +543,7 @@ export const AdminStudioPage: React.FC = () => {
           setMaxSubmissions(task.maxSubmissions || 0);
           setWebhookUrl(task.webhookUrl || '');
           setStrictIdentity(Boolean(task.strictIdentity));
+          setLockDevice(Boolean(task.lockDevice));
           setSubmissions(items);
           if (task.collectionMode === 'vote') {
             fetchAdminVoteSummary(saved.taskId, saved.passcode)
@@ -1081,6 +1083,7 @@ export const AdminStudioPage: React.FC = () => {
           chainConfig: cleanChainConfig,
           scheduleConfig: cleanScheduleConfig,
           strictIdentity,
+          lockDevice: strictIdentity ? lockDevice : false,
         });
         setActiveTask(updated);
         saveActiveSession(updated.id, adminPasscode.trim());
@@ -1103,6 +1106,7 @@ export const AdminStudioPage: React.FC = () => {
           chainConfig: cleanChainConfig,
           scheduleConfig: cleanScheduleConfig,
           strictIdentity,
+          lockDevice: strictIdentity ? lockDevice : false,
           adminPasscode: adminPasscode.trim(),
         });
         setActiveTask(task);
@@ -1174,6 +1178,7 @@ export const AdminStudioPage: React.FC = () => {
       setReadReceipts(rr.reads);
       setTotalViews(rr.totalViews);
       setStrictIdentity(Boolean(task.strictIdentity));
+      setLockDevice(Boolean(task.lockDevice));
       fetchAdminBindings(id, code.trim()).then(setDeviceBindings).catch(() => {});
       setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
     } catch (err) {
@@ -1324,6 +1329,7 @@ export const AdminStudioPage: React.FC = () => {
     setReadReceipts([]);
     setTotalViews(0);
     setStrictIdentity(false);
+    setLockDevice(false);
     setDeviceBindings([]);
     setCollectionMode('info');
     const blank = parseNoticeLocally('');
@@ -2958,17 +2964,35 @@ export const AdminStudioPage: React.FC = () => {
                             placeholder="粘贴全班或群内成员姓名（每行一人；带学号后4位请写「张三 0012」以防冒名）"
                             className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50"
                           />
-                          <label className="flex items-start gap-2 pt-1.5 text-[11px] text-slate-700 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              className="mt-0.5"
-                              checked={strictIdentity}
-                              onChange={(e) => setStrictIdentity(e.target.checked)}
-                            />
-                            <span>
-                              <b>开启「仅限名单 + 一机一人防代填/防代读」</b>（外人不可进；本群同学首次扫码核验本人身份即绑定手机，严防室友互相替回复、替交表；发布后可随时增删改名单或解绑设备）
-                            </span>
-                          </label>
+                          <div className="space-y-1.5 pt-1.5 text-[11px] text-slate-700">
+                            <label className="flex items-start gap-2 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                className="mt-0.5"
+                                checked={strictIdentity}
+                                onChange={(e) => {
+                                  setStrictIdentity(e.target.checked);
+                                  if (!e.target.checked) setLockDevice(false);
+                                }}
+                              />
+                              <span>
+                                <b>① 仅限名单内成员参与（防外人）</b>：需核验名单姓名（及学号后 4 位），且锁死本人姓名框不可改写；允许同一同学用手机和电脑交替打开。
+                              </span>
+                            </label>
+                            {strictIdentity && (
+                              <label className="flex items-start gap-2 cursor-pointer pl-5 text-slate-600">
+                                <input
+                                  type="checkbox"
+                                  className="mt-0.5"
+                                  checked={lockDevice}
+                                  onChange={(e) => setLockDevice(e.target.checked)}
+                                />
+                                <span>
+                                  <b>② 叠加「一机一人设备锁」（严防代读/代交）</b>：每人限绑 1 台常用手机，禁止他人设备代操作（适合严苛投票/点名；换新手机可在后台一键解绑）。
+                                </span>
+                              </label>
+                            )}
+                          </div>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -4263,20 +4287,42 @@ export const AdminStudioPage: React.FC = () => {
                 </div>
               </div>
 
-              <label className="flex items-start gap-2 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 cursor-pointer text-slate-700">
-                <input
-                  type="checkbox"
-                  className="mt-0.5"
-                  checked={strictIdentity}
-                  onChange={(e) => setStrictIdentity(e.target.checked)}
-                />
-                <span>
-                  <b>开启「仅限上述名单 + 一机一人防代填/防代读」</b>
-                  <span className="block text-[11px] text-slate-500 mt-0.5">
-                    开启后，外人不可进入；名单内成员首次扫码核验绑定本机，禁止他人手机替自己已读或提交。
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5 text-slate-700">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={strictIdentity}
+                    onChange={(e) => {
+                      setStrictIdentity(e.target.checked);
+                      if (!e.target.checked) setLockDevice(false);
+                    }}
+                  />
+                  <span>
+                    <b>① 仅限上述名单内成员参与（防外人）</b>
+                    <span className="block text-[11px] text-slate-500 mt-0.5">
+                      外人不可进入；名单内成员核验姓名（+学号后4位）后锁死本人姓名框，允许本人在手机与电脑交替打开。
+                    </span>
                   </span>
-                </span>
-              </label>
+                </label>
+
+                {strictIdentity && (
+                  <label className="flex items-start gap-2 cursor-pointer pl-5 pt-1 border-t border-slate-200/60">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={lockDevice}
+                      onChange={(e) => setLockDevice(e.target.checked)}
+                    />
+                    <span>
+                      <b>② 开启「一机一人设备锁」（严防室友代读/代交）</b>
+                      <span className="block text-[11px] text-slate-500 mt-0.5">
+                        每人仅限绑定 1 台手机，禁止他人手机代填或同手机切号；关闭此项即可恢复手机+电脑交替使用。
+                      </span>
+                    </span>
+                  </label>
+                )}
+              </div>
 
               {deviceBindings.length > 0 && (
                 <div className="space-y-2 pt-2 border-t border-slate-100">
@@ -4329,6 +4375,7 @@ export const AdminStudioPage: React.FC = () => {
                     const updated = await updateTask(activeTask.id, adminPasscode.trim(), {
                       roster: nextRoster,
                       strictIdentity,
+                      lockDevice: strictIdentity ? lockDevice : false,
                     });
                     setActiveTask(updated);
                     setRosterText(nextRoster.join('\n'));

@@ -213,6 +213,7 @@ const server = http.createServer(async (req, res) => {
         templateXlsxBase64: templateXlsxBase64 || '',
         templateHeaderRowIndex: typeof templateHeaderRowIndex === 'number' ? templateHeaderRowIndex : 0,
         strictIdentity: Boolean(body.strictIdentity),
+        lockDevice: Boolean(body.lockDevice),
       };
 
       const tasks = readJsonFile(TASKS_FILE);
@@ -255,6 +256,8 @@ const server = http.createServer(async (req, res) => {
         closed: body.closed !== undefined ? Boolean(body.closed) : Boolean(tasks[idx].closed),
         strictIdentity:
           body.strictIdentity !== undefined ? Boolean(body.strictIdentity) : Boolean(tasks[idx].strictIdentity),
+        lockDevice:
+          body.lockDevice !== undefined ? Boolean(body.lockDevice) : Boolean(tasks[idx].lockDevice),
         templateXlsxBase64:
           body.templateXlsxBase64 !== undefined
             ? body.templateXlsxBase64
@@ -480,24 +483,33 @@ const server = http.createServer(async (req, res) => {
         (b) => b.taskId === taskId && b.name.toLowerCase() === matchedName.toLowerCase()
       );
       const dRec = allB.find((b) => b.taskId === taskId && b.token === token);
-      if (pRec && pRec.token !== token) {
-        sendJson(res, 403, {
-          ok: false,
-          error: `「${matchedName}」已绑定至本人常用手机，禁止他人设备代读或代交！如需换机请联系发起人重置绑定。`,
-        });
-        return;
-      }
-      if (dRec && dRec.name.toLowerCase() !== matchedName.toLowerCase()) {
-        sendJson(res, 403, {
-          ok: false,
-          error: `当前手机已绑定「${dRec.name}」，同一设备不可切换替「${matchedName}」代读或代交！`,
-        });
-        return;
+      if (task.lockDevice) {
+        if (pRec && pRec.token !== token) {
+          sendJson(res, 403, {
+            ok: false,
+            error: `「${matchedName}」已绑定至本人常用手机，禁止他人设备代读或代交！如需换机请联系发起人重置绑定。`,
+          });
+          return;
+        }
+        if (dRec && dRec.name.toLowerCase() !== matchedName.toLowerCase()) {
+          sendJson(res, 403, {
+            ok: false,
+            error: `当前手机已绑定「${dRec.name}」，同一设备不可切换替「${matchedName}」代读或代交！`,
+          });
+          return;
+        }
       }
       const now = new Date().toLocaleString('zh-CN', { hour12: false });
-      if (!pRec) {
-        allB.push({ taskId, name: matchedName, token, boundAt: now });
-        writeJsonFile(BINDINGS_FILE, allB);
+      if (task.lockDevice) {
+        if (!pRec) {
+          allB.push({ taskId, name: matchedName, token, boundAt: now });
+          writeJsonFile(BINDINGS_FILE, allB);
+        }
+      } else {
+        // 仅限名单、不锁设备模式：允许同一人手机/电脑交替核验，按设备令牌更新最近核验身份
+        const nextB = allB.filter((b) => !(b.taskId === taskId && b.token === token));
+        nextB.push({ taskId, name: matchedName, token, boundAt: now });
+        writeJsonFile(BINDINGS_FILE, nextB);
       }
       // 绑定通过即刻记为实名已读
       const allR = readJsonFile(READS_FILE);

@@ -117,6 +117,7 @@ export interface TaskPayload {
   scheduleConfig?: ScheduleConfig;
   closed?: boolean;
   strictIdentity?: boolean;
+  lockDevice?: boolean;
 }
 
 export async function publishTask(

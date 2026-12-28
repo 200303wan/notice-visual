@@ -75,8 +75,10 @@ export interface NoticeTaskPublic {
   currentCount?: number;
   /** 发起人手动停止收集 */
   closed?: boolean;
-  /** 开启「仅限名单 + 一机一人防代填/防代读」 */
+  /** 开启「仅限名单内成员参与（姓名+学号后4位核验）」 */
   strictIdentity?: boolean;
+  /** 叠加「一机一人设备锁」（严防他人手机代读/代交；关闭则允许本人手机与电脑交替打开） */
+  lockDevice?: boolean;
   /** 名单是否包含学号/校验码（同学端用于展示后4位核验框） */
   hasVerifyCodes?: boolean;
 }
