@@ -7,6 +7,7 @@ import {
   ImageNamingRule,
   NoticeTaskPublic,
   NoticeTaskSummary,
+  ReadReceipt,
   ScheduleConfig,
   ScheduleResponse,
   VoteConfig,
@@ -515,4 +516,42 @@ export async function deleteAdminScheduleItem(
   );
   const data = await res.json();
   if (!res.ok || !data.ok) throw new Error(data.error || '删除失败');
+}
+
+/** 同学端：静默上报已读或一键确认已读（支持离线优雅降级） */
+export async function reportPublicRead(
+  taskId: string,
+  params: { readerName?: string; clientToken?: string }
+): Promise<{ ok: boolean; receipt?: ReadReceipt }> {
+  try {
+    const res = await fetch(`/api/public/tasks/${encodeURIComponent(taskId)}/read`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) return { ok: true, receipt: data.receipt };
+  } catch {
+    // ignore network/offline
+  }
+  return { ok: false };
+}
+
+/** 发起人端：实时拉取已读回执名单与累计浏览人次 */
+export async function fetchAdminReads(
+  taskId: string,
+  adminPasscode: string
+): Promise<{ reads: ReadReceipt[]; totalViews: number }> {
+  try {
+    const res = await fetch(`/api/admin/tasks/${encodeURIComponent(taskId)}/reads`, {
+      headers: { 'X-Admin-Passcode': adminPasscode },
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      return { reads: data.reads || [], totalViews: Number(data.totalViews || 0) };
+    }
+  } catch {
+    // ignore
+  }
+  return { reads: [], totalViews: 0 };
 }

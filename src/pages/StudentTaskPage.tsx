@@ -29,6 +29,7 @@ import {
   fetchPublicTask,
   fetchPublicVoteResults,
   joinPublicChain,
+  reportPublicRead,
   submitPublicSchedule,
   submitStudentResponse,
 } from '../utils/taskApi';
@@ -206,6 +207,10 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
 
   // 常用个人信息自动填充标记
   const [autoFilledCount, setAutoFilledCount] = useState(0);
+  // 已读回执状态
+  const [readerNameInput, setReaderNameInput] = useState('');
+  const [readConfirmedName, setReadConfirmedName] = useState('');
+  const [readSaving, setReadSaving] = useState(false);
 
   useEffect(() => {
     const hydrateTask = (t: NoticeTaskPublic) => {
@@ -230,6 +235,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
         setVoterName(profile.name);
         setChainName(profile.name);
         setScheduleName(profile.name);
+        setReaderNameInput(profile.name);
       }
       if (profile.sid) setVerifyCode(profile.sid.slice(-4));
     };
@@ -265,6 +271,55 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
       })
       .finally(() => setLoading(false));
   }, [taskId, previewTask]);
+
+  // 停留满 2 秒自动上报已读回执（借鉴企业级阅读确认机制：防误点假已读；若本机已记住姓名则全自动实名已读！）
+  useEffect(() => {
+    if (isPreview || !task) return;
+    let clientToken = '';
+    try {
+      clientToken = localStorage.getItem('nv_voter_device_token') || '';
+      if (!clientToken) {
+        clientToken = `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        localStorage.setItem('nv_voter_device_token', clientToken);
+      }
+    } catch {
+      // ignore
+    }
+    const profile = loadStudentProfile();
+    const knownName = (profile.name || '').trim();
+    const timer = window.setTimeout(() => {
+      reportPublicRead(task.id, { readerName: knownName, clientToken }).then((res) => {
+        if (res.ok && knownName) setReadConfirmedName(knownName);
+      });
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [task?.id, isPreview]);
+
+  const handleConfirmRead = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!task) return;
+    const name = readerNameInput.trim();
+    if (!name) return;
+    if (isPreview) {
+      setReadConfirmedName(name);
+      return;
+    }
+    setReadSaving(true);
+    try {
+      const clientToken = localStorage.getItem('nv_voter_device_token') || '';
+      await reportPublicRead(task.id, { readerName: name, clientToken });
+      setReadConfirmedName(name);
+      // 同步记住姓名到本机，下次看班长发的新通知自动免点已读
+      try {
+        const cur = loadStudentProfile();
+        localStorage.setItem(STUDENT_PROFILE_KEY, JSON.stringify({ ...cur, name }));
+      } catch {
+        // ignore
+      }
+    } finally {
+      setReadSaving(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -715,6 +770,44 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                 </div>
               </div>
             )}
+            {/* 极简已读回执签收条（本机已记姓名自动已读；首次打开 1 秒确认已读） */}
+            <div className="pt-3 mt-1 border-t border-slate-100">
+              {readConfirmedName ? (
+                <div className="flex items-center justify-between text-[11px] text-emerald-700 bg-emerald-50/70 px-3 py-2 rounded-xl">
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    已向发起人回执「已读」· {readConfirmedName}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setReadConfirmedName('')}
+                    className="text-emerald-700/70 hover:text-emerald-900 underline cursor-pointer"
+                  >
+                    切换姓名
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={handleConfirmRead}
+                  className="flex items-center gap-2 bg-slate-50/80 border border-slate-200/70 p-1.5 pl-3 rounded-xl"
+                >
+                  <input
+                    type="text"
+                    value={readerNameInput}
+                    onChange={(e) => setReaderNameInput(e.target.value)}
+                    placeholder="输入姓名，确认已读本通知（下次自动已读）"
+                    className="flex-1 min-w-0 bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={readSaving || !readerNameInput.trim()}
+                    className="apple-tap px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold shrink-0 disabled:opacity-35 cursor-pointer"
+                  >
+                    {readSaving ? '签收中...' : '确认已读'}
+                  </button>
+                </form>
+              )}
+            </div>
           </div>
         </header>
 

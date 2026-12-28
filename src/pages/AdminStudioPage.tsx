@@ -61,6 +61,7 @@ import {
   ImageNamingRule,
   NoticeTaskPublic,
   NoticeTaskSummary,
+  ReadReceipt,
   ScheduleConfig,
   ScheduleResponse,
   VoteConfig,
@@ -88,6 +89,7 @@ import {
   deleteAdminSubmission,
   deleteAdminTask,
   fetchAdminChain,
+  fetchAdminReads,
   fetchAdminSchedule,
   fetchAdminSubmissions,
   fetchAdminVoteSummary,
@@ -280,7 +282,12 @@ export const AdminStudioPage: React.FC = () => {
   const [showRawCompare, setShowRawCompare] = useState(false);
   const [fieldUndoStack, setFieldUndoStack] = useState<FormField[][]>([]);
   const [dragFieldIdx, setDragFieldIdx] = useState<number | null>(null);
-  const [rosterTab, setRosterTab] = useState<'missing' | 'submitted' | 'anomaly'>('missing');
+  const [rosterTab, setRosterTab] = useState<
+    'missing' | 'unread' | 'read_not_sub' | 'read' | 'submitted' | 'anomaly'
+  >('missing');
+  const [readReceipts, setReadReceipts] = useState<ReadReceipt[]>([]);
+  const [totalViews, setTotalViews] = useState<number>(0);
+  const [copiedUnreadChaser, setCopiedUnreadChaser] = useState(false);
   const [hasRecoverableDraft, setHasRecoverableDraft] = useState<boolean>(() => {
     try {
       const raw = localStorage.getItem(ADMIN_DRAFT_KEY);
@@ -540,6 +547,12 @@ export const AdminStudioPage: React.FC = () => {
               .then((sr) => setScheduleItems(sr.items))
               .catch(() => {});
           }
+          fetchAdminReads(saved.taskId, saved.passcode)
+            .then((rr) => {
+              setReadReceipts(rr.reads);
+              setTotalViews(rr.totalViews);
+            })
+            .catch(() => {});
           setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
           setStep(3);
         })
@@ -566,6 +579,9 @@ export const AdminStudioPage: React.FC = () => {
           const { items } = await fetchAdminSubmissions(activeTask.id, adminPasscode.trim());
           setSubmissions(items);
         }
+        const rr = await fetchAdminReads(activeTask.id, adminPasscode.trim());
+        setReadReceipts(rr.reads);
+        setTotalViews(rr.totalViews);
         setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
       } catch {
         // silent
@@ -1081,6 +1097,8 @@ export const AdminStudioPage: React.FC = () => {
         setSubmissions([]);
         setChainEntries([]);
         setScheduleItems([]);
+        setReadReceipts([]);
+        setTotalViews(0);
         setVoteTally(
           cleanVoteConfig
             ? {
@@ -1138,6 +1156,9 @@ export const AdminStudioPage: React.FC = () => {
         const sr = await fetchAdminSchedule(id, code.trim());
         setScheduleItems(sr.items);
       }
+      const rr = await fetchAdminReads(id, code.trim());
+      setReadReceipts(rr.reads);
+      setTotalViews(rr.totalViews);
       setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
     } catch (err) {
       alert(err instanceof Error ? err.message : '刷新失败');
@@ -1191,6 +1212,12 @@ export const AdminStudioPage: React.FC = () => {
           .then((sr) => setScheduleItems(sr.items))
           .catch(() => {});
       }
+      fetchAdminReads(task.id, crossPasscodeInput.trim())
+        .then((rr) => {
+          setReadReceipts(rr.reads);
+          setTotalViews(rr.totalViews);
+        })
+        .catch(() => {});
       saveActiveSession(task.id, crossPasscodeInput.trim());
       saveToKeychain(task.id, task.notice.title, crossPasscodeInput.trim());
       setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
@@ -1244,6 +1271,12 @@ export const AdminStudioPage: React.FC = () => {
           .then((sr) => setScheduleItems(sr.items))
           .catch(() => {});
       }
+      fetchAdminReads(task.id, unlockInput.trim())
+        .then((rr) => {
+          setReadReceipts(rr.reads);
+          setTotalViews(rr.totalViews);
+        })
+        .catch(() => {});
       saveActiveSession(task.id, unlockInput.trim());
       saveToKeychain(task.id, task.notice.title, unlockInput.trim());
       setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
@@ -1272,6 +1305,8 @@ export const AdminStudioPage: React.FC = () => {
     setScheduleItems([]);
     setChainEntries([]);
     setVoteTally(null);
+    setReadReceipts([]);
+    setTotalViews(0);
     setCollectionMode('info');
     const blank = parseNoticeLocally('');
     setNotice(blank);
@@ -1332,6 +1367,20 @@ export const AdminStudioPage: React.FC = () => {
   const liveMissing = liveRoster.filter((n) => !subPool.includes(n.toLowerCase()));
   const livePct =
     liveRoster.length > 0 ? Math.round((liveSubmitted.length / liveRoster.length) * 100) : 0;
+
+  // 三态已读雷达：已提交自动视为已读，精准区分「已读」「已读未交」「未读」
+  const readPool = `${readReceipts.map((r) => r.name).join(' ')} ${subPool}`.toLowerCase();
+  const liveRead = liveRoster.filter((n) => readPool.includes(n.toLowerCase()));
+  const liveUnread = liveRoster.filter((n) => !readPool.includes(n.toLowerCase()));
+  const liveReadNotSub = liveRoster.filter(
+    (n) => readPool.includes(n.toLowerCase()) && !subPool.includes(n.toLowerCase())
+  );
+  const readTimeByName = (name: string) => {
+    const found = readReceipts.find((r) => r.name.toLowerCase() === name.toLowerCase());
+    if (!found?.readAt) return '';
+    const m = found.readAt.match(/(\d{1,2}:\d{2})/);
+    return m ? m[1] : found.readAt;
+  };
 
   // 异常 / 待补填记录检测（必填文字项为空、含明显占位符、或被老师标为「退回补填」）
   const anomalySubmissions = submissions.filter((sub) => {
@@ -3157,22 +3206,31 @@ export const AdminStudioPage: React.FC = () => {
               </div>
             </div>
 
-            {/* 实时全班未交监控卡 */}
+            {/* 实时全班点名与已读/未读监控卡 */}
             <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-[0_2px_12px_rgba(0,0,0,0.02)] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
                     <Users className="w-4 h-4 text-slate-500" />
-                    <span>全班未交监控</span>
+                    <span>全班已读与提交监控</span>
                   </div>
                   {liveRoster.length > 0 ? (
-                    <div className="flex items-center gap-2 text-xs font-medium">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
                       <span className="text-slate-500">应交 {liveRoster.length}</span>
                       <span className="text-emerald-700">已交 {liveSubmitted.length} ({livePct}%)</span>
-                      <span className="text-rose-600 font-semibold">未交 {liveMissing.length}</span>
+                      <span className="text-sky-700">已读 {liveRead.length}</span>
+                      <span className="text-rose-600 font-semibold">未读 {liveUnread.length}</span>
+                      {totalViews > 0 && (
+                        <span className="text-slate-400">· 累计浏览 {totalViews} 人次</span>
+                      )}
                     </div>
                   ) : (
-                    <span className="text-xs text-slate-400">上传全班名单即可实时查看谁未提交</span>
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="text-sky-700 font-medium">
+                        实名已读 {readReceipts.length} 人 · 浏览 {totalViews} 人次
+                      </span>
+                      <span className="text-slate-400">（导入全班名单可查谁未读、谁未交）</span>
+                    </div>
                   )}
                 </div>
 
@@ -3187,6 +3245,20 @@ export const AdminStudioPage: React.FC = () => {
                       className="hidden"
                     />
                   </label>
+                  {liveUnread.length > 0 && (
+                    <button
+                      onClick={() => {
+                        const msg = `【未读提醒】《${activeTask.notice.title}》截止时间：${activeTask.notice.deadline}。\n以下 ${liveUnread.length} 位同学尚未查看本通知，请点开确认已读并按要求办理：${liveUnread.join('、')}\n链接：${studentUrl}`;
+                        navigator.clipboard?.writeText(msg);
+                        setCopiedUnreadChaser(true);
+                        setTimeout(() => setCopiedUnreadChaser(false), 2000);
+                      }}
+                      className="px-3.5 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {copiedUnreadChaser ? <Check className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      {copiedUnreadChaser ? '已复制未读提醒' : '复制未读提醒'}
+                    </button>
+                  )}
                   {liveMissing.length > 0 && (
                     <button
                       onClick={() => {
@@ -3204,6 +3276,23 @@ export const AdminStudioPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* 无名单时也直接展示已实名确认已读的同学列表 */}
+              {liveRoster.length === 0 && readReceipts.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {readReceipts.map((r) => (
+                    <span
+                      key={r.id}
+                      className="px-2.5 py-1 rounded-lg bg-sky-50 text-sky-800 text-xs font-medium"
+                    >
+                      {r.name}
+                      <span className="text-[10px] text-sky-600/80 ml-1">
+                        {r.readAt.match(/(\d{1,2}:\d{2})/)?.[1] || r.readAt}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
               {liveRoster.length > 0 && (
                 <>
                   <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
@@ -3215,14 +3304,47 @@ export const AdminStudioPage: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium">
                     <button
                       type="button"
-                      onClick={() => setRosterTab('missing')}
+                      onClick={() => setRosterTab('unread')}
                       className={`px-2.5 py-1 rounded-lg cursor-pointer transition ${
-                        rosterTab === 'missing'
+                        rosterTab === 'unread'
                           ? 'bg-rose-600 text-white'
                           : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                       }`}
                     >
-                      未交名单 ({liveMissing.length})
+                      未读名单 ({liveUnread.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRosterTab('read_not_sub')}
+                      className={`px-2.5 py-1 rounded-lg cursor-pointer transition ${
+                        rosterTab === 'read_not_sub'
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      已读未交 ({liveReadNotSub.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRosterTab('missing')}
+                      className={`px-2.5 py-1 rounded-lg cursor-pointer transition ${
+                        rosterTab === 'missing'
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      全部未交 ({liveMissing.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRosterTab('read')}
+                      className={`px-2.5 py-1 rounded-lg cursor-pointer transition ${
+                        rosterTab === 'read'
+                          ? 'bg-sky-600 text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
+                    >
+                      已读名单 ({liveRead.length})
                     </button>
                     <button
                       type="button"
@@ -3240,7 +3362,7 @@ export const AdminStudioPage: React.FC = () => {
                       onClick={() => setRosterTab('anomaly')}
                       className={`px-2.5 py-1 rounded-lg cursor-pointer transition ${
                         rosterTab === 'anomaly'
-                          ? 'bg-amber-600 text-white'
+                          ? 'bg-amber-700 text-white'
                           : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                       }`}
                     >
@@ -3248,7 +3370,62 @@ export const AdminStudioPage: React.FC = () => {
                     </button>
                   </div>
 
-                  {rosterTab === 'missing' ? (
+                  {rosterTab === 'unread' ? (
+                    liveUnread.length === 0 ? (
+                      <div className="text-xs font-medium text-emerald-700">
+                        全班 {liveRoster.length} 位同学已全部阅读本通知！
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {liveUnread.map((name, i) => (
+                          <span
+                            key={i}
+                            className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-medium"
+                          >
+                            {name}
+                          </span>
+                        ))}
+                      </div>
+                    )
+                  ) : rosterTab === 'read_not_sub' ? (
+                    liveReadNotSub.length === 0 ? (
+                      <div className="text-xs text-emerald-700">没有“看了还没交”的同学。</div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {liveReadNotSub.map((name, i) => {
+                          const t = readTimeByName(name);
+                          return (
+                            <span
+                              key={i}
+                              className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 text-xs font-medium"
+                            >
+                              {name}
+                              {t && <span className="text-[10px] text-amber-600/80 ml-1">{t}已读</span>}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )
+                  ) : rosterTab === 'read' ? (
+                    liveRead.length === 0 ? (
+                      <div className="text-xs text-slate-400">暂无已读记录</div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {liveRead.map((name, i) => {
+                          const t = readTimeByName(name);
+                          return (
+                            <span
+                              key={i}
+                              className="px-2.5 py-1 rounded-lg bg-sky-50 text-sky-800 text-xs font-medium"
+                            >
+                              {name}
+                              {t && <span className="text-[10px] text-sky-600/80 ml-1">{t}</span>}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )
+                  ) : rosterTab === 'missing' ? (
                     liveMissing.length === 0 ? (
                       <div className="text-xs font-medium text-emerald-700">
                         全班 {liveRoster.length} 位同学已全部提交完成。

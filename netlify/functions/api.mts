@@ -19,6 +19,7 @@ const votersStore = () => getStore({ name: 'nv-voters', consistency: 'strong' })
 const ballotsStore = () => getStore({ name: 'nv-ballots', consistency: 'strong' });
 const chainsStore = () => getStore({ name: 'nv-chains', consistency: 'strong' });
 const schedulesStore = () => getStore({ name: 'nv-schedules', consistency: 'strong' });
+const readsStore = () => getStore({ name: 'nv-reads', consistency: 'strong' });
 
 /** 非阻塞推送 Webhook 提醒（兼容企业微信 / 钉钉 / 飞书机器人，借鉴 NocoDB） */
 async function fireWebhook(webhookUrl: string | undefined, content: string) {
@@ -230,7 +231,7 @@ export default async (req: Request, context: Context) => {
       if (!task) return json({ ok: false, error: '任务不存在' }, 404);
       const denied = await checkAdmin(task, passcode);
       if (denied) return denied;
-      const stores = [subsStore(), votersStore(), ballotsStore(), chainsStore(), schedulesStore()];
+      const stores = [subsStore(), votersStore(), ballotsStore(), chainsStore(), schedulesStore(), readsStore()];
       await Promise.all(
         stores.map(async (st) => {
           const { blobs } = await st.list({ prefix: `${id}/` });
@@ -735,6 +736,54 @@ export default async (req: Request, context: Context) => {
       if (denied) return denied;
       await schedulesStore().delete(`${taskId}/${entryId}`);
       return json({ ok: true });
+    }
+
+    // ---------- 已读回执：同学打开或确认已读 ----------
+    m = path.match(/^\/public\/tasks\/([^/]+)\/read$/);
+    if (m && method === 'POST') {
+      const taskId = decodeURIComponent(m[1]);
+      const task = (await tasksStore().get(taskId, { type: 'json' })) as Task | null;
+      if (!task) return json({ ok: false, error: '任务不存在' }, 404);
+      const body = await req.json().catch(() => ({}));
+      const readerName = String(body.readerName || '').trim().slice(0, 40);
+      const clientToken = String(body.clientToken || '').trim().slice(0, 64);
+      if (!readerName && !clientToken) {
+        return json({ ok: false, error: '缺少已读标识' }, 400);
+      }
+      const key = readerName
+        ? hashPasscode(`${taskId}:n:${readerName.toLowerCase()}`)
+        : hashPasscode(`${taskId}:c:${clientToken}`);
+      const existing = (await readsStore().get(`${taskId}/${key}`, { type: 'json' })) as Task | null;
+      const receipt = {
+        id: key,
+        name: readerName,
+        readAt: existing?.readAt || nowText(),
+        lastReadAt: nowText(),
+        createdMs: existing?.createdMs || Date.now(),
+      };
+      await readsStore().setJSON(`${taskId}/${key}`, receipt);
+      return json({ ok: true, receipt });
+    }
+
+    // ---------- 已读回执：发起人实时查看谁已读 / 谁未读 ----------
+    m = path.match(/^\/admin\/tasks\/([^/]+)\/reads$/);
+    if (m && method === 'GET') {
+      const taskId = decodeURIComponent(m[1]);
+      const task = (await tasksStore().get(taskId, { type: 'json' })) as Task | null;
+      if (!task) return json({ ok: false, error: '任务不存在' }, 404);
+      const denied = await checkAdmin(task, passcode);
+      if (denied) return denied;
+      const { blobs } = await readsStore().list({ prefix: `${taskId}/` });
+      const all = (
+        await Promise.all(
+          blobs.map((b) => readsStore().get(b.key, { type: 'json' }) as Promise<Task | null>)
+        )
+      ).filter(Boolean) as Task[];
+      all.sort((a, b) => (a.createdMs || 0) - (b.createdMs || 0));
+      const named = all
+        .filter((r) => Boolean(r.name))
+        .map((r) => ({ id: r.id, name: r.name, readAt: r.readAt, createdMs: r.createdMs }));
+      return json({ ok: true, reads: named, totalViews: all.length });
     }
 
     return json({ ok: false, error: 'Not Found' }, 404);

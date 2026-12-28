@@ -97,3 +97,12 @@ export interface VoteTally {
   namedBallots?: { voterName: string; choices: string[]; votedAt: string }[];
   hidden?: boolean;
 }
+
+/** 通知已读回执记录 */
+export interface ReadReceipt {
+  id: string;
+  /** 实名已读人姓名（匿名浏览为空字符串） */
+  name: string;
+  readAt: string;
+  createdMs?: number;
+}
