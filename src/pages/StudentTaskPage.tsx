@@ -32,6 +32,7 @@ import {
   reportPublicRead,
   submitPublicSchedule,
   submitStudentResponse,
+  verifyPublicIdentity,
 } from '../utils/taskApi';
 import { SignaturePad } from '../components/SignaturePad';
 import { WanWeiLogo } from '../components/WanWeiLogo';
@@ -212,6 +213,26 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
   const [readConfirmedName, setReadConfirmedName] = useState('');
   const [readSaving, setReadSaving] = useState(false);
 
+  // 严格身份核验与一机一人锁状态
+  const [verifiedName, setVerifiedName] = useState('');
+  const [gateName, setGateName] = useState('');
+  const [gateCode, setGateCode] = useState('');
+  const [gateError, setGateError] = useState('');
+  const [gateLoading, setGateLoading] = useState(false);
+
+  const getDeviceToken = () => {
+    try {
+      let t = localStorage.getItem('nv_voter_device_token') || '';
+      if (!t) {
+        t = `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        localStorage.setItem('nv_voter_device_token', t);
+      }
+      return t;
+    } catch {
+      return `dev_${Date.now()}`;
+    }
+  };
+
   useEffect(() => {
     const hydrateTask = (t: NoticeTaskPublic) => {
       setTask(t);
@@ -236,8 +257,35 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
         setChainName(profile.name);
         setScheduleName(profile.name);
         setReaderNameInput(profile.name);
+        setGateName(profile.name);
       }
-      if (profile.sid) setVerifyCode(profile.sid.slice(-4));
+      if (profile.sid) {
+        setVerifyCode(profile.sid.slice(-4));
+        setGateCode(profile.sid.slice(-4));
+      }
+      // 若开启严格身份防代填，且本机已记住本人身份，自动静默尝试免输入直通核验！
+      if (!isPreview && t.strictIdentity && profile.name) {
+        const token = getDeviceToken();
+        verifyPublicIdentity(t.id, {
+          name: profile.name,
+          verifyCode: profile.sid ? profile.sid.slice(-4) : '',
+          clientToken: token,
+        })
+          .then((vr) => {
+            if (vr.ok) {
+              setVerifiedName(vr.matchedName);
+              setReadConfirmedName(vr.matchedName);
+              setVoterName(vr.matchedName);
+              setChainName(vr.matchedName);
+              setScheduleName(vr.matchedName);
+              const nameF = t.fields.find((f) => /姓名/.test(f.label));
+              if (nameF) {
+                setFormValues((prev) => ({ ...prev, [nameF.id]: vr.matchedName }));
+              }
+            }
+          })
+          .catch(() => {});
+      }
     };
 
     if (previewTask) {
@@ -321,6 +369,59 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
     }
   };
 
+  const handleVerifyGateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!task) return;
+    setGateError('');
+    if (!gateName.trim()) {
+      setGateError('请输入你的真实姓名');
+      return;
+    }
+    if (task.hasVerifyCodes && !gateCode.trim()) {
+      setGateError('请输入学号后 4 位 / 校验码');
+      return;
+    }
+    setGateLoading(true);
+    try {
+      const token = getDeviceToken();
+      const res = await verifyPublicIdentity(task.id, {
+        name: gateName.trim(),
+        verifyCode: gateCode.trim(),
+        clientToken: token,
+      });
+      if (!res.ok) {
+        setGateError(res.error);
+      } else {
+        setVerifiedName(res.matchedName);
+        setReadConfirmedName(res.matchedName);
+        setVoterName(res.matchedName);
+        setChainName(res.matchedName);
+        setScheduleName(res.matchedName);
+        const nameF = task.fields.find((f) => /姓名/.test(f.label));
+        if (nameF) {
+          setFormValues((prev) => ({ ...prev, [nameF.id]: res.matchedName }));
+        }
+        try {
+          const cur = loadStudentProfile();
+          localStorage.setItem(
+            STUDENT_PROFILE_KEY,
+            JSON.stringify({
+              ...cur,
+              name: res.matchedName,
+              ...(gateCode.trim() ? { sid: cur.sid || gateCode.trim() } : {}),
+            })
+          );
+        } catch {
+          // ignore
+        }
+      }
+    } catch (err) {
+      setGateError(err instanceof Error ? err.message : '核验失败，请稍后重试');
+    } finally {
+      setGateLoading(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#F9FAFB] flex flex-col items-center justify-center text-slate-400 gap-3">
@@ -338,6 +439,76 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
           <h2 className="text-base font-semibold text-slate-900">无法打开该通知</h2>
           <p className="text-xs text-slate-500 mt-1.5">{loadError || '链接无效或已关闭'}</p>
         </div>
+      </div>
+    );
+  }
+
+  // 严格身份核验门禁：仅限本群名单成员 + 一机一人防代读/代交
+  if (!isPreview && task.strictIdentity && !verifiedName) {
+    return (
+      <div className="min-h-screen bg-[#F7F8FA] flex items-center justify-center p-5">
+        <form
+          onSubmit={handleVerifyGateSubmit}
+          className="apple-modal-in max-w-sm w-full bg-white rounded-3xl border border-slate-200/80 p-7 shadow-[0_12px_40px_rgba(15,23,42,0.06)] space-y-5"
+        >
+          <div className="text-center space-y-2">
+            <div className="w-11 h-11 rounded-2xl bg-slate-900 text-white flex items-center justify-center mx-auto">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <h2 className="text-base font-bold text-slate-900">{task.notice.title}</h2>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              发起人已开启「仅限名单 · 一机一人防代填」，首次扫码认领本人身份后即自动记为已读，以后再看新通知免输入直接进。
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">真实姓名</label>
+              <input
+                type="text"
+                autoFocus
+                value={gateName}
+                onChange={(e) => setGateName(e.target.value)}
+                placeholder="请输入名单中的真实姓名"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm text-slate-900 focus:outline-none focus:border-slate-900"
+              />
+            </div>
+
+            {task.hasVerifyCodes && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  学号后 4 位 / 校验码
+                </label>
+                <input
+                  type="text"
+                  value={gateCode}
+                  onChange={(e) => setGateCode(e.target.value)}
+                  placeholder="防冒名核验，请输入学号后 4 位"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm text-slate-900 focus:outline-none focus:border-slate-900"
+                />
+              </div>
+            )}
+          </div>
+
+          {gateError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 leading-relaxed">
+              {gateError}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={gateLoading}
+            className="apple-tap w-full py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+          >
+            {gateLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+            {gateLoading ? '核验中...' : '核验本人身份并进入阅读'}
+          </button>
+
+          <div className="text-center text-[11px] text-slate-400">
+            一机一人锁定，禁止他人手机代读或代交
+          </div>
+        </form>
       </div>
     );
   }
@@ -500,7 +671,8 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
       const res = await submitStudentResponse(
         task.id,
         { values: cleanedValues, images: formImages },
-        overwrite
+        overwrite,
+        getDeviceToken()
       );
       if (res.ok) {
         saveStudentProfile(visibleFields, cleanedValues);
@@ -602,6 +774,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
       const res = await joinPublicChain(task.id, {
         name: chainName.trim(),
         note: chainNote.trim(),
+        clientToken: getDeviceToken(),
       });
       if (!res.ok) {
         setChainError(res.error);
@@ -645,6 +818,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
       const res = await submitPublicSchedule(task.id, {
         name: scheduleName.trim(),
         availableSlots: selectedSlots,
+        clientToken: getDeviceToken(),
       });
       if (!res.ok) {
         setScheduleError(res.error);

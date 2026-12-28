@@ -20,6 +20,73 @@ const ballotsStore = () => getStore({ name: 'nv-ballots', consistency: 'strong' 
 const chainsStore = () => getStore({ name: 'nv-chains', consistency: 'strong' });
 const schedulesStore = () => getStore({ name: 'nv-schedules', consistency: 'strong' });
 const readsStore = () => getStore({ name: 'nv-reads', consistency: 'strong' });
+const bindingsStore = () => getStore({ name: 'nv-bindings', consistency: 'strong' });
+
+/** 校验名单 + 一机一人设备独占绑定（严防外人乱入与室友代读/代交） */
+async function verifyAndBindIdentity(
+  task: Task,
+  rawName: string,
+  verifyCode: string,
+  clientToken: string
+): Promise<{ ok: true; matchedName: string; boundAt: string } | { ok: false; status: number; error: string }> {
+  const name = rawName.trim();
+  const token = clientToken.trim();
+  if (!name) return { ok: false, status: 400, error: '请输入你的真实姓名' };
+  if (!token) return { ok: false, status: 400, error: '缺少设备识别令牌，请刷新页面重试' };
+
+  const roster: string[] = Array.isArray(task.roster) ? task.roster : [];
+  let matchedName = name;
+  if (roster.length > 0) {
+    const parsed = roster.map((line) => {
+      const parts = String(line).trim().split(/[\s,，\t]+/).filter(Boolean);
+      return { name: parts[0] || '', code: parts[1] || '' };
+    });
+    const entry = parsed.find((p) => p.name.toLowerCase() === name.toLowerCase());
+    if (!entry) {
+      return { ok: false, status: 403, error: '你不在本次通知允许的名册内，无法进入或回复' };
+    }
+    if (entry.code) {
+      const expect = entry.code.toLowerCase();
+      const got = verifyCode.trim().toLowerCase();
+      if (!got || (got !== expect && !expect.endsWith(got))) {
+        return { ok: false, status: 403, error: '学号后 4 位 / 校验码不匹配，无法通过本人核验' };
+      }
+    }
+    matchedName = entry.name;
+  }
+
+  const pKey = `${task.id}/p_${hashPasscode(matchedName.toLowerCase())}`;
+  const dKey = `${task.id}/d_${hashPasscode(token)}`;
+  const [pRec, dRec] = (await Promise.all([
+    bindingsStore().get(pKey, { type: 'json' }),
+    bindingsStore().get(dKey, { type: 'json' }),
+  ])) as [Task | null, Task | null];
+
+  if (pRec && pRec.token !== token) {
+    return {
+      ok: false,
+      status: 403,
+      error: `「${matchedName}」已绑定至本人常用手机，禁止他人设备代读或代交！如本人换新手机，请联系发起人重置绑定。`,
+    };
+  }
+  if (dRec && dRec.name.toLowerCase() !== matchedName.toLowerCase()) {
+    return {
+      ok: false,
+      status: 403,
+      error: `当前手机已绑定「${dRec.name}」，同一设备不可切换替「${matchedName}」代读或代交！`,
+    };
+  }
+
+  const boundAt = pRec?.boundAt || nowText();
+  if (!pRec || !dRec) {
+    const rec = { name: matchedName, token, boundAt, createdMs: Date.now() };
+    await Promise.all([
+      bindingsStore().setJSON(pKey, rec),
+      bindingsStore().setJSON(dKey, rec),
+    ]);
+  }
+  return { ok: true, matchedName, boundAt };
+}
 
 /** 非阻塞推送 Webhook 提醒（兼容企业微信 / 钉钉 / 飞书机器人，借鉴 NocoDB） */
 async function fireWebhook(webhookUrl: string | undefined, content: string) {
@@ -184,6 +251,7 @@ export default async (req: Request, context: Context) => {
         voteConfig: body.voteConfig || undefined,
         chainConfig: body.chainConfig || undefined,
         scheduleConfig: body.scheduleConfig || undefined,
+        strictIdentity: Boolean(body.strictIdentity),
       };
       await tasksStore().setJSON(id, task);
       return json({ ok: true, task: stripSecret(task) });
@@ -218,6 +286,8 @@ export default async (req: Request, context: Context) => {
         chainConfig: body.chainConfig !== undefined ? body.chainConfig : task.chainConfig,
         scheduleConfig: body.scheduleConfig !== undefined ? body.scheduleConfig : task.scheduleConfig,
         closed: body.closed !== undefined ? Boolean(body.closed) : Boolean(task.closed),
+        strictIdentity:
+          body.strictIdentity !== undefined ? Boolean(body.strictIdentity) : Boolean(task.strictIdentity),
       };
       await tasksStore().setJSON(id, updated);
       return json({ ok: true, task: stripSecret(updated) });
@@ -231,7 +301,7 @@ export default async (req: Request, context: Context) => {
       if (!task) return json({ ok: false, error: '任务不存在' }, 404);
       const denied = await checkAdmin(task, passcode);
       if (denied) return denied;
-      const stores = [subsStore(), votersStore(), ballotsStore(), chainsStore(), schedulesStore(), readsStore()];
+      const stores = [subsStore(), votersStore(), ballotsStore(), chainsStore(), schedulesStore(), readsStore(), bindingsStore()];
       await Promise.all(
         stores.map(async (st) => {
           const { blobs } = await st.list({ prefix: `${id}/` });
@@ -353,6 +423,28 @@ export default async (req: Request, context: Context) => {
       }
       const body = JSON.parse(raw || '{}');
       if (!body.submission) return json({ ok: false, error: '缺少提交数据' }, 400);
+
+      // 严格防代填模式下：校验当前设备通行证与提交姓名一致
+      if (task.strictIdentity) {
+        const token = String(body.clientToken || '').trim();
+        const dRec = token
+          ? ((await bindingsStore().get(`${taskId}/d_${hashPasscode(token)}`, { type: 'json' })) as Task | null)
+          : null;
+        if (!dRec) {
+          return json({ ok: false, error: '请先完成本人身份核验后再提交' }, 403);
+        }
+        const nameF = (task.fields || []).find((f: any) => /姓名/.test(f.label));
+        if (nameF && body.submission.values) {
+          const val = String(body.submission.values[nameF.id] || '').trim();
+          if (val && val.toLowerCase() !== String(dRec.name).toLowerCase()) {
+            return json(
+              { ok: false, error: `本机已绑定「${dRec.name}」，禁止替「${val}」代交！` },
+              403
+            );
+          }
+          body.submission.values[nameF.id] = dRec.name;
+        }
+      }
 
       const key = getSubmitterKey(task, body.submission.values);
       const allSubs = await listSubmissions(taskId);
@@ -613,8 +705,19 @@ export default async (req: Request, context: Context) => {
         }
       }
       const body = await req.json();
-      const name = String(body.name || '').trim();
+      let name = String(body.name || '').trim();
       const note = String(body.note || '').trim();
+      if (task.strictIdentity) {
+        const token = String(body.clientToken || '').trim();
+        const dRec = token
+          ? ((await bindingsStore().get(`${taskId}/d_${hashPasscode(token)}`, { type: 'json' })) as Task | null)
+          : null;
+        if (!dRec) return json({ ok: false, error: '请先完成本人身份核验后再接龙' }, 403);
+        if (name && name.toLowerCase() !== String(dRec.name).toLowerCase()) {
+          return json({ ok: false, error: `本机已绑定「${dRec.name}」，不可替他人接龙！` }, 403);
+        }
+        name = dRec.name;
+      }
       if (!name) return json({ ok: false, error: '请填写你的姓名' }, 400);
       if (task.chainConfig?.noteRequired && !note) {
         return json({ ok: false, error: `请填写${task.chainConfig.noteLabel || '接龙内容'}` }, 400);
@@ -692,10 +795,21 @@ export default async (req: Request, context: Context) => {
         }
       }
       const body = await req.json();
-      const name = String(body.name || '').trim();
+      let name = String(body.name || '').trim();
       const availableSlots: string[] = Array.isArray(body.availableSlots)
         ? body.availableSlots.map((s: unknown) => String(s).trim()).filter(Boolean)
         : [];
+      if (task.strictIdentity) {
+        const token = String(body.clientToken || '').trim();
+        const dRec = token
+          ? ((await bindingsStore().get(`${taskId}/d_${hashPasscode(token)}`, { type: 'json' })) as Task | null)
+          : null;
+        if (!dRec) return json({ ok: false, error: '请先完成本人身份核验后再提交' }, 403);
+        if (name && name.toLowerCase() !== String(dRec.name).toLowerCase()) {
+          return json({ ok: false, error: `本机已绑定「${dRec.name}」，不可替他人提交！` }, 403);
+        }
+        name = dRec.name;
+      }
       if (!name) return json({ ok: false, error: '请填写你的姓名' }, 400);
       if (availableSlots.length === 0) return json({ ok: false, error: '请至少勾选 1 个你有空的时段' }, 400);
       const keyHash = hashPasscode(`${taskId}:${name.toLowerCase()}`);
@@ -784,6 +898,69 @@ export default async (req: Request, context: Context) => {
         .filter((r) => Boolean(r.name))
         .map((r) => ({ id: r.id, name: r.name, readAt: r.readAt, createdMs: r.createdMs }));
       return json({ ok: true, reads: named, totalViews: all.length });
+    }
+
+    // ---------- 严格防代填：同学核验并绑定「一机一人」设备通行证（首次即 1 秒记已读）----------
+    m = path.match(/^\/public\/tasks\/([^/]+)\/verify-identity$/);
+    if (m && method === 'POST') {
+      const taskId = decodeURIComponent(m[1]);
+      const task = (await tasksStore().get(taskId, { type: 'json' })) as Task | null;
+      if (!task) return json({ ok: false, error: '任务不存在' }, 404);
+      const body = await req.json().catch(() => ({}));
+      const res = await verifyAndBindIdentity(
+        task,
+        String(body.name || ''),
+        String(body.verifyCode || ''),
+        String(body.clientToken || '')
+      );
+      if (!res.ok) return json({ ok: false, error: res.error }, res.status);
+
+      const readKey = hashPasscode(`${taskId}:n:${res.matchedName.toLowerCase()}`);
+      const existingRead = (await readsStore().get(`${taskId}/${readKey}`, { type: 'json' })) as Task | null;
+      await readsStore().setJSON(`${taskId}/${readKey}`, {
+        id: readKey,
+        name: res.matchedName,
+        readAt: existingRead?.readAt || nowText(),
+        lastReadAt: nowText(),
+        createdMs: existingRead?.createdMs || Date.now(),
+      });
+      return json({ ok: true, matchedName: res.matchedName, boundAt: res.boundAt });
+    }
+
+    // ---------- 发起人：查看已绑定设备列表 & 一键重置某同学设备绑定（换新手机兜底）----------
+    m = path.match(/^\/admin\/tasks\/([^/]+)\/bindings$/);
+    if (m && method === 'GET') {
+      const taskId = decodeURIComponent(m[1]);
+      const task = (await tasksStore().get(taskId, { type: 'json' })) as Task | null;
+      if (!task) return json({ ok: false, error: '任务不存在' }, 404);
+      const denied = await checkAdmin(task, passcode);
+      if (denied) return denied;
+      const { blobs } = await bindingsStore().list({ prefix: `${taskId}/p_` });
+      const items = (
+        await Promise.all(
+          blobs.map((b) => bindingsStore().get(b.key, { type: 'json' }) as Promise<Task | null>)
+        )
+      )
+        .filter(Boolean)
+        .map((r: any) => ({ name: r.name, boundAt: r.boundAt }));
+      return json({ ok: true, bindings: items });
+    }
+
+    m = path.match(/^\/admin\/tasks\/([^/]+)\/bindings\/([^/]+)$/);
+    if (m && method === 'DELETE') {
+      const taskId = decodeURIComponent(m[1]);
+      const memberName = decodeURIComponent(m[2]);
+      const task = (await tasksStore().get(taskId, { type: 'json' })) as Task | null;
+      if (!task) return json({ ok: false, error: '任务不存在' }, 404);
+      const denied = await checkAdmin(task, passcode);
+      if (denied) return denied;
+      const pKey = `${taskId}/p_${hashPasscode(memberName.trim().toLowerCase())}`;
+      const pRec = (await bindingsStore().get(pKey, { type: 'json' })) as Task | null;
+      if (pRec?.token) {
+        await bindingsStore().delete(`${taskId}/d_${hashPasscode(pRec.token)}`);
+      }
+      await bindingsStore().delete(pKey);
+      return json({ ok: true });
     }
 
     return json({ ok: false, error: 'Not Found' }, 404);

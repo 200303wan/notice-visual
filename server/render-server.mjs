@@ -14,6 +14,8 @@ const ENTRY_POINT = path.join(ROOT_DIR, 'src', 'remotion', 'index.ts');
 const DATA_DIR = path.join(ROOT_DIR, 'data');
 const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
 const SUBMISSIONS_FILE = path.join(DATA_DIR, 'submissions.json');
+const READS_FILE = path.join(DATA_DIR, 'reads.json');
+const BINDINGS_FILE = path.join(DATA_DIR, 'bindings.json');
 const PORT = Number(process.env.RENDER_PORT || 3456);
 
 let cachedBundleLocation = null;
@@ -22,6 +24,8 @@ function ensureDataFiles() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(TASKS_FILE)) fs.writeFileSync(TASKS_FILE, '[]', 'utf8');
   if (!fs.existsSync(SUBMISSIONS_FILE)) fs.writeFileSync(SUBMISSIONS_FILE, '[]', 'utf8');
+  if (!fs.existsSync(READS_FILE)) fs.writeFileSync(READS_FILE, '[]', 'utf8');
+  if (!fs.existsSync(BINDINGS_FILE)) fs.writeFileSync(BINDINGS_FILE, '[]', 'utf8');
 }
 
 function readJsonFile(filePath) {
@@ -205,6 +209,7 @@ const server = http.createServer(async (req, res) => {
         deadlineAt: deadlineAt || '',
         templateXlsxBase64: templateXlsxBase64 || '',
         templateHeaderRowIndex: typeof templateHeaderRowIndex === 'number' ? templateHeaderRowIndex : 0,
+        strictIdentity: Boolean(body.strictIdentity),
       };
 
       const tasks = readJsonFile(TASKS_FILE);
@@ -244,6 +249,8 @@ const server = http.createServer(async (req, res) => {
         imageNamingRule: body.imageNamingRule ?? tasks[idx].imageNamingRule,
         roster: Array.isArray(body.roster) ? body.roster : tasks[idx].roster,
         deadlineAt: body.deadlineAt !== undefined ? body.deadlineAt : tasks[idx].deadlineAt,
+        strictIdentity:
+          body.strictIdentity !== undefined ? Boolean(body.strictIdentity) : Boolean(tasks[idx].strictIdentity),
         templateXlsxBase64:
           body.templateXlsxBase64 !== undefined
             ? body.templateXlsxBase64
@@ -300,6 +307,186 @@ const server = http.createServer(async (req, res) => {
     const next = all.filter((s) => !(s.noticeId === taskId && s.id === subId));
     writeJsonFile(SUBMISSIONS_FILE, next);
     sendJson(res, 200, { ok: true, remaining: next.filter((s) => s.noticeId === taskId).length });
+    return;
+  }
+
+  // 已读回执：同学打开或一键确认已读
+  const pubReadMatch = pathname.match(/^\/api\/public\/tasks\/([^/]+)\/read$/);
+  if (pubReadMatch && req.method === 'POST') {
+    try {
+      const taskId = decodeURIComponent(pubReadMatch[1]);
+      const body = await readJsonBody(req);
+      const readerName = String(body.readerName || '').trim().slice(0, 40);
+      const clientToken = String(body.clientToken || '').trim().slice(0, 64);
+      if (!readerName && !clientToken) {
+        sendJson(res, 400, { ok: false, error: '缺少已读标识' });
+        return;
+      }
+      const key = readerName
+        ? hashPasscode(`${taskId}:n:${readerName.toLowerCase()}`)
+        : hashPasscode(`${taskId}:c:${clientToken}`);
+      const all = readJsonFile(READS_FILE);
+      const idx = all.findIndex((r) => r.taskId === taskId && r.id === key);
+      const now = new Date().toLocaleString('zh-CN', { hour12: false });
+      const receipt = {
+        taskId,
+        id: key,
+        name: readerName,
+        readAt: idx >= 0 ? all[idx].readAt : now,
+        lastReadAt: now,
+        createdMs: idx >= 0 ? all[idx].createdMs : Date.now(),
+      };
+      if (idx >= 0) all[idx] = receipt;
+      else all.push(receipt);
+      writeJsonFile(READS_FILE, all);
+      sendJson(res, 200, { ok: true, receipt });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+    return;
+  }
+
+  // 已读回执：发起人查看谁已读 / 谁未读
+  const adminReadsMatch = pathname.match(/^\/api\/admin\/tasks\/([^/]+)\/reads$/);
+  if (adminReadsMatch && req.method === 'GET') {
+    const taskId = decodeURIComponent(adminReadsMatch[1]);
+    const tasks = readJsonFile(TASKS_FILE);
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) {
+      sendJson(res, 404, { ok: false, error: '任务不存在' });
+      return;
+    }
+    if (!passcodeHeader || hashPasscode(passcodeHeader) !== task.adminPasscodeHash) {
+      sendJson(res, 403, { ok: false, error: '管理口令错误' });
+      return;
+    }
+    const all = readJsonFile(READS_FILE)
+      .filter((r) => r.taskId === taskId)
+      .sort((a, b) => (a.createdMs || 0) - (b.createdMs || 0));
+    const reads = all
+      .filter((r) => Boolean(r.name))
+      .map((r) => ({ id: r.id, name: r.name, readAt: r.readAt, createdMs: r.createdMs }));
+    sendJson(res, 200, { ok: true, reads, totalViews: all.length });
+    return;
+  }
+
+  // 严格防代填：核验名单并绑定一机一人设备通行证
+  const verifyMatch = pathname.match(/^\/api\/public\/tasks\/([^/]+)\/verify-identity$/);
+  if (verifyMatch && req.method === 'POST') {
+    try {
+      const taskId = decodeURIComponent(verifyMatch[1]);
+      const task = readJsonFile(TASKS_FILE).find((t) => t.id === taskId);
+      if (!task) {
+        sendJson(res, 404, { ok: false, error: '任务不存在' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const rawName = String(body.name || '').trim();
+      const verifyCode = String(body.verifyCode || '').trim();
+      const token = String(body.clientToken || '').trim();
+      if (!rawName || !token) {
+        sendJson(res, 400, { ok: false, error: '请填写你的真实姓名' });
+        return;
+      }
+      const roster = Array.isArray(task.roster) ? task.roster : [];
+      let matchedName = rawName;
+      if (roster.length > 0) {
+        const parsed = roster.map((line) => {
+          const parts = String(line).trim().split(/[\s,，\t]+/).filter(Boolean);
+          return { name: parts[0] || '', code: parts[1] || '' };
+        });
+        const entry = parsed.find((p) => p.name.toLowerCase() === rawName.toLowerCase());
+        if (!entry) {
+          sendJson(res, 403, { ok: false, error: '你不在本次通知允许的名册内，无法进入或回复' });
+          return;
+        }
+        if (entry.code) {
+          const expect = entry.code.toLowerCase();
+          const got = verifyCode.toLowerCase();
+          if (!got || (got !== expect && !expect.endsWith(got))) {
+            sendJson(res, 403, { ok: false, error: '学号后 4 位 / 校验码不匹配，无法通过本人核验' });
+            return;
+          }
+        }
+        matchedName = entry.name;
+      }
+
+      const allB = readJsonFile(BINDINGS_FILE);
+      const pRec = allB.find(
+        (b) => b.taskId === taskId && b.name.toLowerCase() === matchedName.toLowerCase()
+      );
+      const dRec = allB.find((b) => b.taskId === taskId && b.token === token);
+      if (pRec && pRec.token !== token) {
+        sendJson(res, 403, {
+          ok: false,
+          error: `「${matchedName}」已绑定至本人常用手机，禁止他人设备代读或代交！如需换机请联系发起人重置绑定。`,
+        });
+        return;
+      }
+      if (dRec && dRec.name.toLowerCase() !== matchedName.toLowerCase()) {
+        sendJson(res, 403, {
+          ok: false,
+          error: `当前手机已绑定「${dRec.name}」，同一设备不可切换替「${matchedName}」代读或代交！`,
+        });
+        return;
+      }
+      const now = new Date().toLocaleString('zh-CN', { hour12: false });
+      if (!pRec) {
+        allB.push({ taskId, name: matchedName, token, boundAt: now });
+        writeJsonFile(BINDINGS_FILE, allB);
+      }
+      // 绑定通过即刻记为实名已读
+      const allR = readJsonFile(READS_FILE);
+      const rKey = hashPasscode(`${taskId}:n:${matchedName.toLowerCase()}`);
+      if (!allR.some((r) => r.taskId === taskId && r.id === rKey)) {
+        allR.push({ taskId, id: rKey, name: matchedName, readAt: now, lastReadAt: now, createdMs: Date.now() });
+        writeJsonFile(READS_FILE, allR);
+      }
+      sendJson(res, 200, { ok: true, matchedName, boundAt: pRec?.boundAt || now });
+    } catch (err) {
+      sendJson(res, 500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+    return;
+  }
+
+  // 发起人查看 & 重置设备绑定
+  const adminBindMatch = pathname.match(/^\/api\/admin\/tasks\/([^/]+)\/bindings$/);
+  if (adminBindMatch && req.method === 'GET') {
+    const taskId = decodeURIComponent(adminBindMatch[1]);
+    const task = readJsonFile(TASKS_FILE).find((t) => t.id === taskId);
+    if (!task) {
+      sendJson(res, 404, { ok: false, error: '任务不存在' });
+      return;
+    }
+    if (!passcodeHeader || hashPasscode(passcodeHeader) !== task.adminPasscodeHash) {
+      sendJson(res, 403, { ok: false, error: '管理口令错误' });
+      return;
+    }
+    const bindings = readJsonFile(BINDINGS_FILE)
+      .filter((b) => b.taskId === taskId)
+      .map((b) => ({ name: b.name, boundAt: b.boundAt }));
+    sendJson(res, 200, { ok: true, bindings });
+    return;
+  }
+
+  const adminUnbindMatch = pathname.match(/^\/api\/admin\/tasks\/([^/]+)\/bindings\/([^/]+)$/);
+  if (adminUnbindMatch && req.method === 'DELETE') {
+    const taskId = decodeURIComponent(adminUnbindMatch[1]);
+    const memberName = decodeURIComponent(adminUnbindMatch[2]);
+    const task = readJsonFile(TASKS_FILE).find((t) => t.id === taskId);
+    if (!task) {
+      sendJson(res, 404, { ok: false, error: '任务不存在' });
+      return;
+    }
+    if (!passcodeHeader || hashPasscode(passcodeHeader) !== task.adminPasscodeHash) {
+      sendJson(res, 403, { ok: false, error: '管理口令错误' });
+      return;
+    }
+    const next = readJsonFile(BINDINGS_FILE).filter(
+      (b) => !(b.taskId === taskId && b.name.toLowerCase() === memberName.trim().toLowerCase())
+    );
+    writeJsonFile(BINDINGS_FILE, next);
+    sendJson(res, 200, { ok: true });
     return;
   }
 

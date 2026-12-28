@@ -7,6 +7,7 @@ import {
   ImageNamingRule,
   NoticeTaskPublic,
   NoticeTaskSummary,
+  DeviceBinding,
   ReadReceipt,
   ScheduleConfig,
   ScheduleResponse,
@@ -115,6 +116,7 @@ export interface TaskPayload {
   chainConfig?: ChainConfig;
   scheduleConfig?: ScheduleConfig;
   closed?: boolean;
+  strictIdentity?: boolean;
 }
 
 export async function publishTask(
@@ -216,13 +218,14 @@ export type SubmitResult =
 export async function submitStudentResponse(
   taskId: string,
   submission: Omit<FormSubmission, 'id' | 'noticeId' | 'submittedAt'>,
-  overwrite = false
+  overwrite = false,
+  clientToken = ''
 ): Promise<SubmitResult> {
   try {
     const res = await fetch(`/api/public/tasks/${encodeURIComponent(taskId)}/submit`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ submission, overwrite }),
+      body: JSON.stringify({ submission, overwrite, clientToken }),
     });
     const data = await res.json();
     if (res.status === 409 && data.duplicate) {
@@ -427,7 +430,7 @@ export async function fetchPublicChain(
 
 export async function joinPublicChain(
   taskId: string,
-  params: { name: string; note: string }
+  params: { name: string; note: string; clientToken?: string }
 ): Promise<{ ok: true; updated: boolean; entry: ChainEntry } | { ok: false; error: string }> {
   const res = await fetch(`/api/public/tasks/${encodeURIComponent(taskId)}/chain`, {
     method: 'POST',
@@ -477,7 +480,7 @@ export async function fetchPublicSchedule(taskId: string): Promise<ScheduleRespo
 
 export async function submitPublicSchedule(
   taskId: string,
-  params: { name: string; availableSlots: string[] }
+  params: { name: string; availableSlots: string[]; clientToken?: string }
 ): Promise<{ ok: true; updated: boolean; item: ScheduleResponse } | { ok: false; error: string }> {
   const res = await fetch(`/api/public/tasks/${encodeURIComponent(taskId)}/schedule`, {
     method: 'POST',
@@ -554,4 +557,53 @@ export async function fetchAdminReads(
     // ignore
   }
   return { reads: [], totalViews: 0 };
+}
+
+/** 严格防代填：核验名单 + 绑定一机一人设备通行证 */
+export async function verifyPublicIdentity(
+  taskId: string,
+  params: { name: string; verifyCode?: string; clientToken: string }
+): Promise<{ ok: true; matchedName: string; boundAt: string } | { ok: false; error: string }> {
+  const res = await fetch(`/api/public/tasks/${encodeURIComponent(taskId)}/verify-identity`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) return { ok: false, error: data.error || '身份核验失败' };
+  return { ok: true, matchedName: data.matchedName, boundAt: data.boundAt };
+}
+
+/** 发起人端：拉取已绑定设备列表 */
+export async function fetchAdminBindings(
+  taskId: string,
+  adminPasscode: string
+): Promise<DeviceBinding[]> {
+  try {
+    const res = await fetch(`/api/admin/tasks/${encodeURIComponent(taskId)}/bindings`, {
+      headers: { 'X-Admin-Passcode': adminPasscode },
+    });
+    const data = await res.json();
+    if (res.ok && data.ok) return data.bindings || [];
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+/** 发起人端：重置某位成员的设备绑定（换新手机时解绑） */
+export async function unbindAdminMember(
+  taskId: string,
+  memberName: string,
+  adminPasscode: string
+): Promise<void> {
+  const res = await fetch(
+    `/api/admin/tasks/${encodeURIComponent(taskId)}/bindings/${encodeURIComponent(memberName)}`,
+    {
+      method: 'DELETE',
+      headers: { 'X-Admin-Passcode': adminPasscode },
+    }
+  );
+  const data = await res.json();
+  if (!res.ok || !data.ok) throw new Error(data.error || '解绑失败');
 }

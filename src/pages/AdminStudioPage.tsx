@@ -58,6 +58,7 @@ import {
   ChainConfig,
   ChainEntry,
   CollectionMode,
+  DeviceBinding,
   ImageNamingRule,
   NoticeTaskPublic,
   NoticeTaskSummary,
@@ -88,6 +89,7 @@ import {
   deleteAdminScheduleItem,
   deleteAdminSubmission,
   deleteAdminTask,
+  fetchAdminBindings,
   fetchAdminChain,
   fetchAdminReads,
   fetchAdminSchedule,
@@ -95,6 +97,7 @@ import {
   fetchAdminVoteSummary,
   listTasks,
   publishTask,
+  unbindAdminMember,
   updateAdminSubmission,
   updateTask,
 } from '../utils/taskApi';
@@ -288,6 +291,11 @@ export const AdminStudioPage: React.FC = () => {
   const [readReceipts, setReadReceipts] = useState<ReadReceipt[]>([]);
   const [totalViews, setTotalViews] = useState<number>(0);
   const [copiedUnreadChaser, setCopiedUnreadChaser] = useState(false);
+  const [strictIdentity, setStrictIdentity] = useState<boolean>(false);
+  const [deviceBindings, setDeviceBindings] = useState<DeviceBinding[]>([]);
+  const [showRosterEditor, setShowRosterEditor] = useState<boolean>(false);
+  const [rosterDraftText, setRosterDraftText] = useState<string>('');
+  const [savingRoster, setSavingRoster] = useState<boolean>(false);
   const [hasRecoverableDraft, setHasRecoverableDraft] = useState<boolean>(() => {
     try {
       const raw = localStorage.getItem(ADMIN_DRAFT_KEY);
@@ -533,6 +541,7 @@ export const AdminStudioPage: React.FC = () => {
           if (task.scheduleConfig) setScheduleConfig(task.scheduleConfig);
           setMaxSubmissions(task.maxSubmissions || 0);
           setWebhookUrl(task.webhookUrl || '');
+          setStrictIdentity(Boolean(task.strictIdentity));
           setSubmissions(items);
           if (task.collectionMode === 'vote') {
             fetchAdminVoteSummary(saved.taskId, saved.passcode)
@@ -552,6 +561,9 @@ export const AdminStudioPage: React.FC = () => {
               setReadReceipts(rr.reads);
               setTotalViews(rr.totalViews);
             })
+            .catch(() => {});
+          fetchAdminBindings(saved.taskId, saved.passcode)
+            .then(setDeviceBindings)
             .catch(() => {});
           setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
           setStep(3);
@@ -1068,6 +1080,7 @@ export const AdminStudioPage: React.FC = () => {
           voteConfig: cleanVoteConfig,
           chainConfig: cleanChainConfig,
           scheduleConfig: cleanScheduleConfig,
+          strictIdentity,
         });
         setActiveTask(updated);
         saveActiveSession(updated.id, adminPasscode.trim());
@@ -1089,6 +1102,7 @@ export const AdminStudioPage: React.FC = () => {
           voteConfig: cleanVoteConfig,
           chainConfig: cleanChainConfig,
           scheduleConfig: cleanScheduleConfig,
+          strictIdentity,
           adminPasscode: adminPasscode.trim(),
         });
         setActiveTask(task);
@@ -1159,6 +1173,8 @@ export const AdminStudioPage: React.FC = () => {
       const rr = await fetchAdminReads(id, code.trim());
       setReadReceipts(rr.reads);
       setTotalViews(rr.totalViews);
+      setStrictIdentity(Boolean(task.strictIdentity));
+      fetchAdminBindings(id, code.trim()).then(setDeviceBindings).catch(() => {});
       setLastSyncedAt(new Date().toLocaleTimeString('zh-CN', { hour12: false }));
     } catch (err) {
       alert(err instanceof Error ? err.message : '刷新失败');
@@ -1307,6 +1323,8 @@ export const AdminStudioPage: React.FC = () => {
     setVoteTally(null);
     setReadReceipts([]);
     setTotalViews(0);
+    setStrictIdentity(false);
+    setDeviceBindings([]);
     setCollectionMode('info');
     const blank = parseNoticeLocally('');
     setNotice(blank);
@@ -2937,9 +2955,20 @@ export const AdminStudioPage: React.FC = () => {
                             value={rosterText}
                             onChange={(e) => setRosterText(e.target.value)}
                             rows={2}
-                            placeholder="粘贴全班姓名（空格或换行隔开）"
+                            placeholder="粘贴全班或群内成员姓名（每行一人；带学号后4位请写「张三 0012」以防冒名）"
                             className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50/50"
                           />
+                          <label className="flex items-start gap-2 pt-1.5 text-[11px] text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              className="mt-0.5"
+                              checked={strictIdentity}
+                              onChange={(e) => setStrictIdentity(e.target.checked)}
+                            />
+                            <span>
+                              <b>开启「仅限名单 + 一机一人防代填/防代读」</b>（外人不可进；本群同学首次扫码核验本人身份即绑定手机，严防室友互相替回复、替交表；发布后可随时增删改名单或解绑设备）
+                            </span>
+                          </label>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3235,6 +3264,22 @@ export const AdminStudioPage: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRosterDraftText(rosterText);
+                      setShowRosterEditor(true);
+                      if (activeTask && adminPasscode.trim()) {
+                        fetchAdminBindings(activeTask.id, adminPasscode.trim())
+                          .then(setDeviceBindings)
+                          .catch(() => {});
+                      }
+                    }}
+                    className="px-3.5 py-1.5 rounded-xl border border-slate-200 hover:border-slate-400 bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    编辑名单 / 设备锁{activeTask.strictIdentity ? '（已开）' : ''}
+                  </button>
                   <label className="px-3.5 py-1.5 rounded-xl border border-slate-200 hover:border-slate-400 bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer">
                     <Upload className="w-3.5 h-3.5" />
                     {liveRoster.length > 0 ? '更换点名册' : '导入全班名单'}
@@ -4137,6 +4182,173 @@ export const AdminStudioPage: React.FC = () => {
           </div>
         )}
       </main>
+
+      {/* 实时编辑名单（增/删成员、多群组切换）& 一机一人设备锁管理弹窗 */}
+      {showRosterEditor && activeTask && (
+        <div className="apple-backdrop-in fixed inset-0 bg-slate-950/45 backdrop-blur-md z-50 flex items-center justify-center p-4">
+          <div className="apple-modal-in bg-white rounded-3xl max-w-lg w-full max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">实时编辑名单与防代填设备锁</h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  随时增删改学生或老师名单、切换多班级常用名单，保存后立即同步生效
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRosterEditor(false)}
+                className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-4 text-xs">
+              {savedRosters.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold text-slate-500">
+                    一键切换常用群组 / 班级名单：
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {savedRosters.map((r) => (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => setRosterDraftText(r.members.join('\n'))}
+                        className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 text-[11px] font-medium transition cursor-pointer"
+                      >
+                        {r.name} ({r.members.length}人)
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-slate-700">
+                    当前允许参与与点名的名单（每行一人）
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const members = rosterDraftText
+                        .split(/[\r\n,，、;；]+/)
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                      if (members.length === 0) return;
+                      const label = prompt('存为常用群组名单（如：研一班 / 教职工群）：', '新群组名单');
+                      if (!label?.trim()) return;
+                      const next = [
+                        { id: `r_${Date.now()}`, name: label.trim(), members },
+                        ...savedRosters.filter((x) => x.name !== label.trim()),
+                      ].slice(0, 12);
+                      setSavedRosters(next);
+                      persistSavedRosters(next);
+                    }}
+                    className="text-[11px] text-slate-500 hover:text-slate-900 underline cursor-pointer"
+                  >
+                    存为常用群组
+                  </button>
+                </div>
+                <textarea
+                  value={rosterDraftText}
+                  onChange={(e) => setRosterDraftText(e.target.value)}
+                  rows={7}
+                  placeholder={'每行一人，例如：\n张三 0012\n李四 0018\n王老师'}
+                  className="w-full px-3.5 py-2.5 rounded-2xl border border-slate-200 bg-slate-50/50 focus:bg-white font-mono text-xs leading-relaxed focus:outline-none focus:border-slate-400"
+                />
+                <div className="text-[11px] text-slate-400">
+                  提示：名字后加空格写学号后 4 位（如 `张三 0012`）即可开启学号核验；老师群不写学号则直接按姓名+设备锁核验。
+                </div>
+              </div>
+
+              <label className="flex items-start gap-2 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 cursor-pointer text-slate-700">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={strictIdentity}
+                  onChange={(e) => setStrictIdentity(e.target.checked)}
+                />
+                <span>
+                  <b>开启「仅限上述名单 + 一机一人防代填/防代读」</b>
+                  <span className="block text-[11px] text-slate-500 mt-0.5">
+                    开启后，外人不可进入；名单内成员首次扫码核验绑定本机，禁止他人手机替自己已读或提交。
+                  </span>
+                </span>
+              </label>
+
+              {deviceBindings.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-slate-100">
+                  <div className="font-semibold text-slate-700">
+                    已绑定手机的成员 ({deviceBindings.length} 人 · 换新手机可点解绑)
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {deviceBindings.map((b) => (
+                      <span
+                        key={b.name}
+                        className="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 text-[11px] inline-flex items-center gap-1.5"
+                      >
+                        <span className="font-semibold">{b.name}</span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await unbindAdminMember(activeTask.id, b.name, adminPasscode.trim());
+                            setDeviceBindings((prev) => prev.filter((x) => x.name !== b.name));
+                            setStatusNote(`已重置「${b.name}」的设备绑定，现可用新手机重新核验`);
+                          }}
+                          className="text-rose-600 hover:underline cursor-pointer"
+                        >
+                          解绑
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="shrink-0 px-6 py-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowRosterEditor(false)}
+                className="px-4 py-2 rounded-xl text-xs font-medium text-slate-500 hover:bg-slate-200/60 cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={savingRoster}
+                onClick={async () => {
+                  setSavingRoster(true);
+                  try {
+                    const nextRoster = rosterDraftText
+                      .split(/[\r\n,，、;；]+/)
+                      .map((s) => s.trim())
+                      .filter(Boolean);
+                    const updated = await updateTask(activeTask.id, adminPasscode.trim(), {
+                      roster: nextRoster,
+                      strictIdentity,
+                    });
+                    setActiveTask(updated);
+                    setRosterText(nextRoster.join('\n'));
+                    setShowRosterEditor(false);
+                    setStatusNote(`名单与防代填设置已实时更新（当前名单共 ${nextRoster.length} 人）`);
+                  } catch (err) {
+                    alert(err instanceof Error ? err.message : '保存失败');
+                  } finally {
+                    setSavingRoster(false);
+                  }
+                }}
+                className="apple-tap px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {savingRoster && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                保存并实时生效
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 首次访问仪式感开场导览（也可点击顶部「功能导览」随时重温） */}
       <WelcomeRitualModal

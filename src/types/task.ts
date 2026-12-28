@@ -75,6 +75,10 @@ export interface NoticeTaskPublic {
   currentCount?: number;
   /** 发起人手动停止收集 */
   closed?: boolean;
+  /** 开启「仅限名单 + 一机一人防代填/防代读」 */
+  strictIdentity?: boolean;
+  /** 名单是否包含学号/校验码（同学端用于展示后4位核验框） */
+  hasVerifyCodes?: boolean;
 }
 
 export interface NoticeTaskSummary {
@@ -105,4 +109,10 @@ export interface ReadReceipt {
   name: string;
   readAt: string;
   createdMs?: number;
+}
+
+/** 一机一人设备绑定记录 */
+export interface DeviceBinding {
+  name: string;
+  boundAt: string;
 }
