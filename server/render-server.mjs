@@ -548,7 +548,8 @@ const server = http.createServer(async (req, res) => {
   const checkBindMatch = pathname.match(/^\/api\/public\/tasks\/([^/]+)\/check-binding$/);
   if (checkBindMatch && req.method === 'GET') {
     const taskId = decodeURIComponent(checkBindMatch[1]);
-    const token = String(url.searchParams.get('clientToken') || '').trim();
+    const reqUrlObj = new URL(req.url || '/', `http://localhost:${PORT}`);
+    const token = String(reqUrlObj.searchParams.get('clientToken') || '').trim();
     if (!token) {
       sendJson(res, 200, { ok: true, bound: false });
       return;
