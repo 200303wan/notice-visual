@@ -24,6 +24,7 @@ import { ChainEntry, NoticeTaskPublic, ScheduleResponse, VoteTally } from '../ty
 import { FormField, UploadedImageItem } from '../types/form';
 import {
   castAnonymousVote,
+  checkPublicBinding,
   fetchPublicChain,
   fetchPublicSchedule,
   fetchPublicTask,
@@ -264,25 +265,28 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
         setVerifyCode(profile.sid.slice(-4));
         setGateCode(profile.sid.slice(-4));
       }
-      // 若开启严格身份防代填，且本机已记住本人身份，自动静默尝试免输入直通核验！
-      if (!isPreview && t.strictIdentity && profile.name) {
+      // 若开启严格身份核验：只读查询后端当前设备绑定状态！
+      // 1) 若后端仍绑定着，则免输直通并锁定本人姓名；
+      // 2) 若发起人已在后台点过「解绑」，后端返回 bound: false，绝不自动用本地旧姓名重绑，立刻停在核验页允许改绑他人！
+      if (!isPreview && t.strictIdentity) {
         const token = getDeviceToken();
-        verifyPublicIdentity(t.id, {
-          name: profile.name,
-          verifyCode: profile.sid ? profile.sid.slice(-4) : '',
-          clientToken: token,
-        })
-          .then((vr) => {
-            if (vr.ok) {
-              setVerifiedName(vr.matchedName);
-              setReadConfirmedName(vr.matchedName);
-              setVoterName(vr.matchedName);
-              setChainName(vr.matchedName);
-              setScheduleName(vr.matchedName);
+        checkPublicBinding(t.id, token)
+          .then((cb) => {
+            if (cb.bound && cb.matchedName) {
+              setVerifiedName(cb.matchedName);
+              setReadConfirmedName(cb.matchedName);
+              setVoterName(cb.matchedName);
+              setChainName(cb.matchedName);
+              setScheduleName(cb.matchedName);
               const nameF = t.fields.find((f) => /姓名/.test(f.label));
               if (nameF) {
-                setFormValues((prev) => ({ ...prev, [nameF.id]: vr.matchedName }));
+                setFormValues((prev) => ({ ...prev, [nameF.id]: cb.matchedName! }));
               }
+            } else {
+              // 未绑定或已被发起人解绑：清空门禁默认旧信息，方便直接改填新成员
+              setVerifiedName('');
+              setGateName('');
+              setGateCode('');
             }
           })
           .catch(() => {});

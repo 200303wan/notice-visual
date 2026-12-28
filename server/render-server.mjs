@@ -544,6 +544,24 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // 严格防代填：只读查询本机当前绑定态（绝不自动重绑，确保发起人解绑后手机立刻可改绑！）
+  const checkBindMatch = pathname.match(/^\/api\/public\/tasks\/([^/]+)\/check-binding$/);
+  if (checkBindMatch && req.method === 'GET') {
+    const taskId = decodeURIComponent(checkBindMatch[1]);
+    const token = String(url.searchParams.get('clientToken') || '').trim();
+    if (!token) {
+      sendJson(res, 200, { ok: true, bound: false });
+      return;
+    }
+    const dRec = readJsonFile(BINDINGS_FILE).find((b) => b.taskId === taskId && b.token === token);
+    if (!dRec?.name) {
+      sendJson(res, 200, { ok: true, bound: false });
+      return;
+    }
+    sendJson(res, 200, { ok: true, bound: true, matchedName: dRec.name, boundAt: dRec.boundAt });
+    return;
+  }
+
   // 严格防代填：核验名单并绑定一机一人设备通行证
   const verifyMatch = pathname.match(/^\/api\/public\/tasks\/([^/]+)\/verify-identity$/);
   if (verifyMatch && req.method === 'POST') {

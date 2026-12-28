@@ -1027,6 +1027,19 @@ export default async (req: Request, context: Context) => {
       return json({ ok: true, reads: named, totalViews: all.length });
     }
 
+    // ---------- 严格防代填：只读查询本机当前绑定态（绝不自动重绑，确保发起人解绑后手机立刻可改绑！）----------
+    m = path.match(/^\/public\/tasks\/([^/]+)\/check-binding$/);
+    if (m && method === 'GET') {
+      const taskId = decodeURIComponent(m[1]);
+      const token = String(url.searchParams.get('clientToken') || '').trim();
+      if (!token) return json({ ok: true, bound: false });
+      const dRec = (await bindingsStore().get(`${taskId}/d_${hashPasscode(token)}`, {
+        type: 'json',
+      })) as Task | null;
+      if (!dRec?.name) return json({ ok: true, bound: false });
+      return json({ ok: true, bound: true, matchedName: dRec.name, boundAt: dRec.boundAt });
+    }
+
     // ---------- 严格防代填：同学核验并绑定「一机一人」设备通行证（首次即 1 秒记已读）----------
     m = path.match(/^\/public\/tasks\/([^/]+)\/verify-identity$/);
     if (m && method === 'POST') {

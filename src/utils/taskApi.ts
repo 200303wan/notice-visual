@@ -565,6 +565,27 @@ export async function fetchAdminReads(
   return { reads: [], totalViews: 0 };
 }
 
+/** 严格防代填：只读查询当前手机是否已被绑定（发起人解绑后立刻返回 bound: false，不会误自动重绑） */
+export async function checkPublicBinding(
+  taskId: string,
+  clientToken: string
+): Promise<{ bound: boolean; matchedName?: string }> {
+  try {
+    const res = await fetch(
+      `/api/public/tasks/${encodeURIComponent(taskId)}/check-binding?clientToken=${encodeURIComponent(
+        clientToken
+      )}`
+    );
+    const data = await res.json();
+    if (res.ok && data.ok && data.bound && data.matchedName) {
+      return { bound: true, matchedName: data.matchedName };
+    }
+  } catch {
+    // ignore
+  }
+  return { bound: false };
+}
+
 /** 严格防代填：核验名单 + 绑定一机一人设备通行证 */
 export async function verifyPublicIdentity(
   taskId: string,
