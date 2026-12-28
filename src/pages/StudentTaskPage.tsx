@@ -950,15 +950,19 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                 <div className="flex items-center justify-between text-[11px] text-emerald-700 bg-emerald-50/70 px-3 py-2 rounded-xl">
                   <span className="inline-flex items-center gap-1.5 font-medium">
                     <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    已向发起人回执「已读」· {readConfirmedName}
+                    {task.strictIdentity && verifiedName
+                      ? `本人身份已锁定并已读 · ${verifiedName}（一机一人）`
+                      : `已向发起人回执「已读」· ${readConfirmedName}`}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setReadConfirmedName('')}
-                    className="text-emerald-700/70 hover:text-emerald-900 underline cursor-pointer"
-                  >
-                    切换姓名
-                  </button>
+                  {!(task.strictIdentity && verifiedName) && (
+                    <button
+                      type="button"
+                      onClick={() => setReadConfirmedName('')}
+                      className="text-emerald-700/70 hover:text-emerald-900 underline cursor-pointer"
+                    >
+                      切换姓名
+                    </button>
+                  )}
                 </div>
               ) : (
                 <form
@@ -1282,9 +1286,14 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
               <input
                 type="text"
                 value={chainName}
+                readOnly={Boolean(task.strictIdentity && verifiedName)}
                 onChange={(e) => setChainName(e.target.value)}
                 placeholder="输入你的姓名 *"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm focus:outline-none focus:border-slate-400"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none ${
+                  task.strictIdentity && verifiedName
+                    ? 'border-slate-200 bg-slate-100 text-slate-600 cursor-not-allowed'
+                    : 'border-slate-200 bg-slate-50/50 focus:bg-white focus:border-slate-400'
+                }`}
               />
               {task.chainConfig?.noteLabel && (
                 <input
@@ -1327,9 +1336,14 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
               <input
                 type="text"
                 value={scheduleName}
+                readOnly={Boolean(task.strictIdentity && verifiedName)}
                 onChange={(e) => setScheduleName(e.target.value)}
                 placeholder="输入你的姓名 *"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm focus:outline-none focus:border-slate-400"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none ${
+                  task.strictIdentity && verifiedName
+                    ? 'border-slate-200 bg-slate-100 text-slate-600 cursor-not-allowed'
+                    : 'border-slate-200 bg-slate-50/50 focus:bg-white focus:border-slate-400'
+                }`}
               />
 
               <div className="space-y-2">
@@ -1465,6 +1479,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                     <div className="flex gap-2">
                       <input
                         type="text"
+                        readOnly={Boolean(task.strictIdentity && verifiedName && /姓名/.test(field.label))}
                         value={formValues[field.id] || ''}
                         onChange={(e) =>
                           setFormValues((p) => ({ ...p, [field.id]: e.target.value }))
@@ -1476,7 +1491,11 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                           }))
                         }
                         placeholder={field.placeholder || `请输入${field.label}`}
-                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition"
+                        className={`flex-1 px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none transition ${
+                          task.strictIdentity && verifiedName && /姓名/.test(field.label)
+                            ? 'border-slate-200 bg-slate-100 text-slate-600 cursor-not-allowed'
+                            : 'border-slate-200 bg-slate-50/50 focus:bg-white text-slate-900 focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400'
+                        }`}
                       />
                       <button
                         type="button"
@@ -1659,14 +1678,24 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                             ? 'number'
                             : 'text'
                         }
+                        readOnly={Boolean(task.strictIdentity && verifiedName && /姓名/.test(field.label))}
                         maxLength={field.maxLength || undefined}
                         value={formValues[field.id] || ''}
                         onChange={(e) =>
                           setFormValues((p) => ({ ...p, [field.id]: e.target.value }))
                         }
                         placeholder={field.placeholder || `请输入${field.label}`}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition"
+                        className={`w-full px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none transition ${
+                          task.strictIdentity && verifiedName && /姓名/.test(field.label)
+                            ? 'border-slate-200 bg-slate-100 text-slate-600 cursor-not-allowed'
+                            : 'border-slate-200 bg-slate-50/50 focus:bg-white text-slate-900 focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400'
+                        }`}
                       />
+                      {task.strictIdentity && verifiedName && /姓名/.test(field.label) && (
+                        <div className="text-[10px] text-slate-400">
+                          已锁定本人身份，不可修改替他人代填
+                        </div>
+                      )}
                       {field.maxLength && field.maxLength > 0 && (
                         <div className="text-right text-[10px] text-slate-400">
                           {(formValues[field.id] || '').length} / {field.maxLength}

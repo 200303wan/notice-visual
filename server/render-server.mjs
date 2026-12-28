@@ -56,7 +56,10 @@ function stripSecret(task) {
 /** 仅向同学端暴露必要字段（隐藏口令哈希、花名册与原模板 base64 减小传输） */
 function stripForStudent(task) {
   const { adminPasscodeHash, roster, templateXlsxBase64, ...studentPub } = task;
-  return studentPub;
+  const hasVerifyCodes =
+    Array.isArray(roster) &&
+    roster.some((line) => String(line).trim().split(/[\s,，\t]+/).length >= 2);
+  return { ...studentPub, hasVerifyCodes };
 }
 
 /** 提取一条提交记录的身份指纹（优先学号，其次姓名），用于防重复提交与覆盖更新 */
@@ -576,6 +579,10 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, 404, { ok: false, error: '该通知任务不存在' });
         return;
       }
+      if (task.closed) {
+        sendJson(res, 410, { ok: false, closed: true, error: '发起人已停止本次收集，无法继续提交' });
+        return;
+      }
 
       // 1) 到期自动锁单检查（借鉴 EasyPicker）
       if (task.deadlineAt) {
@@ -594,6 +601,29 @@ const server = http.createServer(async (req, res) => {
       if (!body || !body.submission) {
         sendJson(res, 400, { ok: false, error: '缺少提交数据' });
         return;
+      }
+
+      // 严格防代填模式下：校验当前手机已绑定本人身份，且禁止篡改姓名替他人代交
+      if (task.strictIdentity) {
+        const token = String(body.clientToken || '').trim();
+        const allB = readJsonFile(BINDINGS_FILE);
+        const dRec = token ? allB.find((b) => b.taskId === taskId && b.token === token) : null;
+        if (!dRec) {
+          sendJson(res, 403, { ok: false, error: '请先完成本人身份核验后再提交' });
+          return;
+        }
+        const nameF = (task.fields || []).find((f) => /姓名/.test(f.label));
+        if (nameF && body.submission.values) {
+          const val = String(body.submission.values[nameF.id] || '').trim();
+          if (val && val.toLowerCase() !== String(dRec.name).toLowerCase()) {
+            sendJson(res, 403, {
+              ok: false,
+              error: `本机已绑定「${dRec.name}」，禁止替「${val}」代交！`,
+            });
+            return;
+          }
+          body.submission.values[nameF.id] = dRec.name;
+        }
       }
 
       const overwrite = Boolean(body.overwrite);
