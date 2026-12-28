@@ -521,7 +521,7 @@ export default async (req: Request, context: Context) => {
       const body = JSON.parse(raw || '{}');
       if (!body.submission) return json({ ok: false, error: '缺少提交数据' }, 400);
 
-      // 严格防代填模式下：校验当前设备通行证与提交姓名一致
+      // 门禁核验模式下：校验当前操作人已通过群内名单身份核验（防外人），但允许表单内姓名/学号等字段自由编辑（如多人参赛）
       if (task.strictIdentity) {
         const token = String(body.clientToken || '').trim();
         const dRec = token
@@ -530,17 +530,7 @@ export default async (req: Request, context: Context) => {
         if (!dRec) {
           return json({ ok: false, error: '请先完成本人身份核验后再提交' }, 403);
         }
-        const nameF = (task.fields || []).find((f: any) => /姓名/.test(f.label));
-        if (nameF && body.submission.values) {
-          const val = String(body.submission.values[nameF.id] || '').trim();
-          if (val && val.toLowerCase() !== String(dRec.name).toLowerCase()) {
-            return json(
-              { ok: false, error: `本机已绑定「${dRec.name}」，禁止替「${val}」代交！` },
-              403
-            );
-          }
-          body.submission.values[nameF.id] = dRec.name;
-        }
+        body.submission.verifiedSubmitter = dRec.name;
       }
 
       const key = getSubmitterKey(task, body.submission.values);

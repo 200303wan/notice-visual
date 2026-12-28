@@ -741,7 +741,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      // 严格防代填模式下：校验当前手机已绑定本人身份，且禁止篡改姓名替他人代交
+      // 门禁核验模式下：校验当前操作人已通过群内名单身份核验（防外人），但允许表单内姓名/学号等字段自由编辑（如多人参赛）
       if (task.strictIdentity) {
         const token = String(body.clientToken || '').trim();
         const allB = readJsonFile(BINDINGS_FILE);
@@ -750,18 +750,7 @@ const server = http.createServer(async (req, res) => {
           sendJson(res, 403, { ok: false, error: '请先完成本人身份核验后再提交' });
           return;
         }
-        const nameF = (task.fields || []).find((f) => /姓名/.test(f.label));
-        if (nameF && body.submission.values) {
-          const val = String(body.submission.values[nameF.id] || '').trim();
-          if (val && val.toLowerCase() !== String(dRec.name).toLowerCase()) {
-            sendJson(res, 403, {
-              ok: false,
-              error: `本机已绑定「${dRec.name}」，禁止替「${val}」代交！`,
-            });
-            return;
-          }
-          body.submission.values[nameF.id] = dRec.name;
-        }
+        body.submission.verifiedSubmitter = dRec.name;
       }
 
       const overwrite = Boolean(body.overwrite);

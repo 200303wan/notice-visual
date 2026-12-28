@@ -1581,7 +1581,6 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                     <div className="flex gap-2">
                       <input
                         type="text"
-                        readOnly={Boolean(task.strictIdentity && verifiedName && /姓名/.test(field.label))}
                         value={formValues[field.id] || ''}
                         onChange={(e) =>
                           setFormValues((p) => ({ ...p, [field.id]: e.target.value }))
@@ -1593,11 +1592,7 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                           }))
                         }
                         placeholder={field.placeholder || `请输入${field.label}`}
-                        className={`flex-1 px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none transition ${
-                          task.strictIdentity && verifiedName && /姓名/.test(field.label)
-                            ? 'border-slate-200 bg-slate-100 text-slate-600 cursor-not-allowed'
-                            : 'border-slate-200 bg-slate-50/50 focus:bg-white text-slate-900 focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400'
-                        }`}
+                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition"
                       />
                       <button
                         type="button"
@@ -1805,21 +1800,15 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                               ? 'number'
                               : 'text'
                           }
-                          readOnly={Boolean(task.strictIdentity && verifiedName && /姓名/.test(field.label))}
                           maxLength={field.maxLength || undefined}
                           value={formValues[field.id] || ''}
                           onChange={(e) =>
                             setFormValues((p) => ({ ...p, [field.id]: e.target.value }))
                           }
                           placeholder={field.placeholder || `请输入${field.label}`}
-                          className={`flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none transition ${
-                            task.strictIdentity && verifiedName && /姓名/.test(field.label)
-                              ? 'border-slate-200 bg-slate-100 text-slate-600 cursor-not-allowed'
-                              : 'border-slate-200 bg-slate-50/50 focus:bg-white text-slate-900 focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400'
-                          }`}
+                          className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400 transition"
                         />
-                        {shouldShowNormalizeButton(field) &&
-                          !(task.strictIdentity && verifiedName && /姓名/.test(field.label)) && (
+                        {shouldShowNormalizeButton(field) && (
                             <button
                               type="button"
                               onClick={() => handleApplyNormalize(field)}
@@ -1842,11 +1831,6 @@ export const StudentTaskPage: React.FC<StudentTaskPageProps> = ({ taskId, previe
                             </button>
                           )}
                       </div>
-                      {task.strictIdentity && verifiedName && /姓名/.test(field.label) && (
-                        <div className="text-[10px] text-slate-400">
-                          已锁定本人身份，不可修改替他人代填
-                        </div>
-                      )}
                       {field.maxLength && field.maxLength > 0 && (
                         <div className="text-right text-[10px] text-slate-400">
                           {(formValues[field.id] || '').length} / {field.maxLength}

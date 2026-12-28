@@ -1466,7 +1466,7 @@ export const AdminStudioPage: React.FC = () => {
       : activeTask?.collectionMode === 'schedule'
       ? scheduleItems.map((e) => e.name).join(' ').toLowerCase()
       : submissions
-          .map((s) => Object.values(s.values).join(' '))
+          .map((s) => `${(s as any).verifiedSubmitter || ''} ${Object.values(s.values).join(' ')}`)
           .join(' ')
           .toLowerCase();
   // 三态已读雷达：已提交自动视为已读；资格自查点「不符合」的同学自动归入「已读·无需填报」，不再误催交！
@@ -3164,7 +3164,7 @@ export const AdminStudioPage: React.FC = () => {
                                 }}
                               />
                               <span>
-                                <b>① 仅限名单内成员参与（防外人）</b>：需核验名单姓名（及学号后 4 位），且锁死本人姓名框不可改写；允许同一同学用手机和电脑交替打开。
+                                <b>① 仅限名单内成员参与（防外人）</b>：扫码需先核验群内姓名（及学号后 4 位），阻止群外人员进入；表格内的姓名、学号等填报内容仍可自由编辑（支持多人组队填报），且允许手机和电脑交替打开。
                               </span>
                             </label>
                             {strictIdentity && (
@@ -4624,7 +4624,7 @@ export const AdminStudioPage: React.FC = () => {
                   <span>
                     <b>① 仅限上述名单内成员参与（防外人）</b>
                     <span className="block text-[11px] text-slate-500 mt-0.5">
-                      外人不可进入；名单内成员核验姓名（+学号后4位）后锁死本人姓名框，允许本人在手机与电脑交替打开。
+                      外人不可进入；群内成员完成门禁核验后，表格内的姓名、学号等填报项仍可自由编辑（支持多人参赛），允许本人在手机与电脑交替打开。
                     </span>
                   </span>
                 </label>
