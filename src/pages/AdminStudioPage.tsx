@@ -107,6 +107,7 @@ import { FORMAT_RULE_LABELS } from '../utils/formatNormalizer';
 import { WanWeiLogo } from '../components/WanWeiLogo';
 import { WelcomeRitualModal } from '../components/WelcomeRitualModal';
 import { InitiatorAuthGate } from '../components/InitiatorAuthGate';
+import { ShareCardModal } from '../components/ShareCardModal';
 import { StudentTaskPage } from './StudentTaskPage';
 
 type WizardStep = 1 | 2 | 3;
@@ -333,6 +334,7 @@ export const AdminStudioPage: React.FC = () => {
   const [showDeadlineModal, setShowDeadlineModal] = useState<boolean>(false);
   const [deadlineDraftIso, setDeadlineDraftIso] = useState<string>('');
   const [savingDeadline, setSavingDeadline] = useState<boolean>(false);
+  const [showShareCard, setShowShareCard] = useState<boolean>(false);
   const [hasRecoverableDraft, setHasRecoverableDraft] = useState<boolean>(() => {
     try {
       const raw = localStorage.getItem(ADMIN_DRAFT_KEY);
@@ -3375,6 +3377,13 @@ export const AdminStudioPage: React.FC = () => {
 
                 <div className="flex flex-wrap items-center gap-2">
                   <button
+                    type="button"
+                    onClick={() => setShowShareCard(true)}
+                    className="apple-tap px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400" /> 生成群发小卡片
+                  </button>
+                  <button
                     onClick={() => {
                       const memo = `通知：${activeTask.notice.title}\n任务编号：${activeTask.id}\n同学链接：${studentUrl}`;
                       navigator.clipboard?.writeText(memo);
@@ -4431,6 +4440,17 @@ export const AdminStudioPage: React.FC = () => {
           </div>
         )}
       </main>
+
+      {/* 微信群高颜值通知邀请小卡片弹窗 */}
+      {activeTask && (
+        <ShareCardModal
+          open={showShareCard}
+          task={activeTask}
+          qrCodeUrl={qrCodeUrl}
+          studentUrl={studentUrl}
+          onClose={() => setShowShareCard(false)}
+        />
+      )}
 
       {/* 自由调整截止时间弹窗（原地同步原链接，无需重新发送链接） */}
       {showDeadlineModal && activeTask && (
