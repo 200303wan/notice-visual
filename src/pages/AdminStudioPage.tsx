@@ -330,6 +330,9 @@ export const AdminStudioPage: React.FC = () => {
   const [showRosterEditor, setShowRosterEditor] = useState<boolean>(false);
   const [rosterDraftText, setRosterDraftText] = useState<string>('');
   const [savingRoster, setSavingRoster] = useState<boolean>(false);
+  const [showDeadlineModal, setShowDeadlineModal] = useState<boolean>(false);
+  const [deadlineDraftIso, setDeadlineDraftIso] = useState<string>('');
+  const [savingDeadline, setSavingDeadline] = useState<boolean>(false);
   const [hasRecoverableDraft, setHasRecoverableDraft] = useState<boolean>(() => {
     try {
       const raw = localStorage.getItem(ADMIN_DRAFT_KEY);
@@ -1594,32 +1597,65 @@ export const AdminStudioPage: React.FC = () => {
     return parseDeadlineToIso(notice.deadline).isExpired;
   })();
 
-  // 一键延期 +24h（已发布任务直接延长锁单时间并同步云端）
-  const handleExtendDeadline24h = async () => {
-    if (!activeTask || !adminPasscode.trim()) return;
+  // 格式化日期对象为 datetime-local 与中文展示文案
+  const formatDeadlinePair = (d: Date) => {
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    return {
+      iso: `${yyyy}-${mm}-${dd}T${hh}:${mi}`,
+      display: `${yyyy}年${mm}月${dd}日 ${hh}:${mi} 前`,
+    };
+  };
+
+  // 打开「自由调整截止时间」弹窗
+  const handleOpenDeadlineModal = () => {
+    if (!activeTask) return;
     const baseMs =
-      activeTask.deadlineAt && !isNaN(Date.parse(activeTask.deadlineAt))
-        ? Math.max(Date.now(), Date.parse(activeTask.deadlineAt))
+      activeTask.deadlineAt && !Number.isNaN(Date.parse(activeTask.deadlineAt))
+        ? Date.parse(activeTask.deadlineAt)
+        : Date.now() + 24 * 60 * 60 * 1000;
+    setDeadlineDraftIso(formatDeadlinePair(new Date(baseMs)).iso);
+    setShowDeadlineModal(true);
+  };
+
+  // 在弹窗中快捷顺延指定小时数
+  const handleShiftDeadlineHours = (hours: number) => {
+    const baseMs =
+      deadlineDraftIso && !Number.isNaN(Date.parse(deadlineDraftIso))
+        ? Math.max(Date.now(), Date.parse(deadlineDraftIso))
         : Date.now();
-    const nextDate = new Date(baseMs + 24 * 60 * 60 * 1000);
-    const yyyy = nextDate.getFullYear();
-    const mm = String(nextDate.getMonth() + 1).padStart(2, '0');
-    const dd = String(nextDate.getDate()).padStart(2, '0');
-    const hh = String(nextDate.getHours()).padStart(2, '0');
-    const mi = String(nextDate.getMinutes()).padStart(2, '0');
-    const nextIso = `${yyyy}-${mm}-${dd}T${hh}:${mi}`;
-    const nextDisplay = `${yyyy}年${mm}月${dd}日 ${hh}:${mi} 前`;
+    setDeadlineDraftIso(formatDeadlinePair(new Date(baseMs + hours * 60 * 60 * 1000)).iso);
+  };
+
+  // 保存自定义截止时间并实时同步至原同学链接（无需重发链接）
+  const handleSaveCustomDeadline = async () => {
+    if (!activeTask || !adminPasscode.trim() || !deadlineDraftIso) return;
+    const d = new Date(deadlineDraftIso);
+    if (Number.isNaN(d.getTime())) {
+      alert('请选择有效的截止日期与时间');
+      return;
+    }
+    setSavingDeadline(true);
     try {
+      const { iso, display } = formatDeadlinePair(d);
       const updated = await updateTask(activeTask.id, adminPasscode.trim(), {
-        deadlineAt: nextIso,
-        notice: { ...activeTask.notice, deadline: nextDisplay },
+        deadlineAt: iso,
+        closed: false,
+        notice: { ...activeTask.notice, deadline: display },
       });
       setActiveTask(updated);
-      setDeadlineAt(nextIso);
+      setDeadlineAt(iso);
       setNotice(updated.notice);
-      setStatusNote(`已将该任务截止时间顺延至 ${nextDisplay}，同学端已同步解冻`);
+      setShowDeadlineModal(false);
+      await refreshTaskList();
+      setStatusNote(`截止时间已实时更新为 ${display}，原同学链接已同步生效（无需重发链接）`);
     } catch (err) {
-      alert(err instanceof Error ? err.message : '延期失败');
+      alert(err instanceof Error ? err.message : '修改截止时间失败');
+    } finally {
+      setSavingDeadline(false);
     }
   };
 
@@ -3351,11 +3387,11 @@ export const AdminStudioPage: React.FC = () => {
                     {copiedMemo ? '已复制备忘' : `任务号 ${activeTask.id}`}
                   </button>
                   <button
-                    onClick={handleExtendDeadline24h}
+                    onClick={handleOpenDeadlineModal}
                     className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200/80 text-slate-700 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-                    title="直接将截止时间顺延 24 小时"
+                    title="自由调整或延期截止时间，原同学链接自动同步更新"
                   >
-                    <Clock className="w-3.5 h-3.5" /> 延期 +24h
+                    <Clock className="w-3.5 h-3.5" /> 调整截止时间
                   </button>
                   <button
                     onClick={handleToggleCloseTask}
@@ -4395,6 +4431,84 @@ export const AdminStudioPage: React.FC = () => {
           </div>
         )}
       </main>
+
+      {/* 自由调整截止时间弹窗（原地同步原链接，无需重新发送链接） */}
+      {showDeadlineModal && activeTask && (
+        <div className="apple-backdrop-in fixed inset-0 bg-slate-950/45 backdrop-blur-md z-50 flex items-center justify-center p-4">
+          <div className="apple-modal-in bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">自由调整 / 延长截止时间</h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  保存后同学们手里的原链接与二维码会自动同步新时间，无需重发链接
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDeadlineModal(false)}
+                className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <div className="text-[11px] font-medium text-slate-500 mb-1.5">快捷顺延：</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: '+2 小时', hours: 2 },
+                    { label: '+6 小时', hours: 6 },
+                    { label: '+12 小时', hours: 12 },
+                    { label: '+24 小时', hours: 24 },
+                    { label: '+3 天', hours: 72 },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => handleShiftDeadlineHours(opt.hours)}
+                      className="apple-tap px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-900 hover:text-white text-slate-700 font-semibold transition cursor-pointer"
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                  或自由指定精确截止时间（年月日时分）：
+                </label>
+                <input
+                  type="datetime-local"
+                  value={deadlineDraftIso}
+                  onChange={(e) => setDeadlineDraftIso(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white text-sm font-mono text-slate-900 focus:outline-none focus:border-slate-900"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDeadlineModal(false)}
+                className="px-4 py-2 rounded-xl text-xs font-medium text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={savingDeadline || !deadlineDraftIso}
+                onClick={handleSaveCustomDeadline}
+                className="apple-tap px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+              >
+                {savingDeadline && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                保存并实时同步原链接
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 实时编辑名单（增/删成员、多群组切换）& 一机一人设备锁管理弹窗 */}
       {showRosterEditor && activeTask && (
