@@ -16,10 +16,11 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  "kv_namespaces": [
+  "d1_databases": [
     {
-      "binding": "NV_KV",
-      "id": "4cfe73e2cb4b4020a8cd6f3aa7f2a841"
+      "binding": "NV_DB",
+      "database_name": "notice-visual-db",
+      "database_id": "02870a29-d595-46dc-bcea-356ccdaf288a"
     }
   ],
   "routes": [

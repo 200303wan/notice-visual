@@ -1,14 +1,14 @@
 import crypto from 'node:crypto';
 
-interface KvNamespaceLike {
-  get(key: string, type?: 'text' | 'json'): Promise<any>;
-  put(key: string, value: string): Promise<void>;
-  delete(key: string): Promise<void>;
-  list(options?: { prefix?: string; cursor?: string }): Promise<{
-    keys: Array<{ name: string }>;
-    list_complete: boolean;
-    cursor?: string;
-  }>;
+interface D1PreparedStatementLike {
+  bind(...values: unknown[]): D1PreparedStatementLike;
+  first<T = Record<string, unknown>>(colName?: string): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+  run(): Promise<unknown>;
+}
+
+interface D1DatabaseLike {
+  prepare(query: string): D1PreparedStatementLike;
 }
 
 interface AssetsBinding {
@@ -16,7 +16,7 @@ interface AssetsBinding {
 }
 
 export interface Env {
-  NV_KV: KvNamespaceLike;
+  NV_DB: D1DatabaseLike;
   ASSETS: AssetsBinding;
 }
 
@@ -24,36 +24,62 @@ interface WorkerContext {
   waitUntil(promise: Promise<unknown>): void;
 }
 
-let activeKv: KvNamespaceLike | null = null;
+let activeDb: D1DatabaseLike | null = null;
 
+/**
+ * 基于 Cloudflare D1（免费 SQLite 云端库：每天 500 万次读 + 10 万次写 + 无 list 限额）
+ * 完全替代每日仅 1000 次 list/write 的免费 KV，彻底消除 429 额度报警！
+ */
 function getStore(opts: { name: string; consistency?: string }) {
-  const nsPrefix = `${opts.name}:`;
-  const kv = () => {
-    if (!activeKv) throw new Error('Cloudflare KV binding NV_KV is not initialized');
-    return activeKv;
+  const ns = opts.name;
+  const db = () => {
+    if (!activeDb) throw new Error('Cloudflare D1 binding NV_DB is not initialized');
+    return activeDb;
   };
   return {
     async get(key: string, options?: { type?: 'json' | 'text' }) {
-      return await kv().get(`${nsPrefix}${key}`, options?.type === 'json' ? 'json' : 'text');
+      const row = await db()
+        .prepare('SELECT v FROM kv_store WHERE ns = ? AND k = ?')
+        .bind(ns, key)
+        .first<{ v: string }>();
+      if (!row || row.v === undefined || row.v === null) return null;
+      if (options?.type === 'json') {
+        try {
+          return JSON.parse(row.v);
+        } catch {
+          return null;
+        }
+      }
+      return row.v;
     },
     async setJSON(key: string, value: unknown) {
-      await kv().put(`${nsPrefix}${key}`, JSON.stringify(value));
+      await db()
+        .prepare(
+          'INSERT OR REPLACE INTO kv_store (ns, k, v, updated_at) VALUES (?, ?, ?, ?)'
+        )
+        .bind(ns, key, JSON.stringify(value), Date.now())
+        .run();
     },
     async delete(key: string) {
-      await kv().delete(`${nsPrefix}${key}`);
+      await db()
+        .prepare('DELETE FROM kv_store WHERE ns = ? AND k = ?')
+        .bind(ns, key)
+        .run();
     },
     async list(options?: { prefix?: string }) {
-      const fullPrefix = `${nsPrefix}${options?.prefix || ''}`;
-      const blobs: Array<{ key: string }> = [];
-      let cursor: string | undefined;
-      do {
-        const res = await kv().list({ prefix: fullPrefix, cursor });
-        for (const k of res.keys) {
-          blobs.push({ key: k.name.slice(nsPrefix.length) });
-        }
-        cursor = res.list_complete ? undefined : res.cursor;
-      } while (cursor);
-      return { blobs };
+      const prefix = options?.prefix || '';
+      const res = prefix
+        ? await db()
+            .prepare('SELECT k FROM kv_store WHERE ns = ? AND k >= ? AND k < ?')
+            .bind(ns, prefix, `${prefix}\uffff`)
+            .all<{ k: string }>()
+        : await db()
+            .prepare('SELECT k FROM kv_store WHERE ns = ?')
+            .bind(ns)
+            .all<{ k: string }>();
+      return {
+        blobs: (res.results || []).map((r) => ({ key: r.k })),
+      };
     },
   };
 }
@@ -1162,7 +1188,7 @@ export default {
   async fetch(request: Request, env: Env, ctx: WorkerContext): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {
-      activeKv = env.NV_KV;
+      activeDb = env.NV_DB;
       return await handleApiRequest(request, ctx);
     }
     return await env.ASSETS.fetch(request);
