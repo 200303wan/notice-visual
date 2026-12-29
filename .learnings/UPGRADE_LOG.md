@@ -1,7 +1,8 @@
 # 简明见微 · WW Studio — 调研后升级迭代记录
 
-> 最后更新：2026-12-28 23:06
-> 当前状态：**调研升级进行中（尚未全部完成）**，暂不发布公网；所有改动均在本地 `http://localhost:5173/`（后端 `http://localhost:3456`）实测，并已同步至 GitHub `200303wan/notice-visual` (`main`)。待全部调研升级完成后再统一发布公网 Netlify。
+> 最后更新：2026-12-29 09:05
+> 当前公网永久免费地址（Cloudflare Workers + KV）：`https://jianming-ww.notice-visual.workers.dev`
+> GitHub 仓库：`https://github.com/200303wan/notice-visual` (`main`)
 
 ---
 

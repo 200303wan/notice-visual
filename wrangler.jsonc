@@ -21,5 +21,15 @@
       "binding": "NV_KV",
       "id": "4cfe73e2cb4b4020a8cd6f3aa7f2a841"
     }
+  ],
+  "routes": [
+    {
+      "pattern": "wwnotice.top",
+      "custom_domain": true
+    },
+    {
+      "pattern": "www.wwnotice.top",
+      "custom_domain": true
+    }
   ]
 }
