@@ -8,9 +8,9 @@
   3. `server/render-server.mjs` 末尾 404 兜底返回了纯文本 `"Not Found"`，导致前端 `res.json()` 解析崩溃。
 
 ## 强制防复发规范
-1. **双端同步铁律**：今后凡在 `netlify/functions/api.mts` 新增、修改或删除任何 `/api/*` 路由或字段（如 `closed`、`reviewStatus`、`strictIdentity`、`reads`、`bindings`），**必须在同一轮提交内同步更新 `server/render-server.mjs`**。
-2. **全 JSON 响应铁律**：`server/render-server.mjs` 与 `netlify/functions/api.mts` 的所有 `/api/*` 路由（含 404/403/500 兜底分支）一律必须返回合法 JSON `{ ok: false, error: '...' }`，严禁返回纯文本。
-3. **发版前双端冒烟检查**：新增接口后需验证本地服务（`:3456`）与云端函数（`api.mts`）均可返回预期状态码与 JSON。
+1. **三端同步铁律**：今后凡新增、修改或删除任何 `/api/*` 路由或字段（如 `closed`、`reviewStatus`、`strictIdentity`、`reads`、`bindings`），**必须在同一轮提交内同步更新主公网后端 `worker/index.ts`（Cloudflare Workers + KV）、`server/render-server.mjs`（本地开发）以及 `netlify/functions/api.mts`**。
+2. **全 JSON 响应铁律**：所有 `/api/*` 路由（含 404/403/500 兜底分支）一律必须返回合法 JSON `{ ok: false, error: '...' }`，严禁返回纯文本。
+3. **发版前双端冒烟检查**：新增接口后需验证本地服务（`:3456`）与公网 Cloudflare Workers 均可返回预期状态码与 JSON。
 
 ---
 
